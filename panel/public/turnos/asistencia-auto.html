@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script src="/analytics.js"></script>
+<script src="/theme-init.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Karri — Asistencia automática</title>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .tbl-wrap { overflow-x:auto;border:1px solid rgba(15,23,22,.07);border-radius:10px; }
+  table { width:100%;border-collapse:collapse;font-size:12.5px; }
+  th { background:#f1f3f2;color:rgba(15,23,22,.35);font-weight:600;font-size:11px;letter-spacing:.04em;padding:9px 12px;text-align:left;white-space:nowrap;border-bottom:1px solid rgba(15,23,22,.07); }
+  td { padding:9px 12px;border-bottom:1px solid rgba(15,23,22,.05);color:#12181a;vertical-align:middle; }
+  tr:last-child td { border-bottom:none; }
+  tr:hover td { background:rgba(15,23,22,.02); }
+  .tabs { display:flex;gap:4px;border-bottom:1px solid rgba(15,23,22,.08); }
+  .tab { background:none;border:none;border-bottom:2px solid transparent;padding:9px 14px;font-size:12.5px;font-weight:600;color:var(--text-muted);cursor:pointer;margin-bottom:-1px; }
+  .tab.active { color:#12181a;border-bottom-color:var(--electric-text); }
+  .tiles { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px; }
+  .tile { border:1px solid rgba(15,23,22,.07);border-radius:10px;padding:12px 14px;background:#fff;text-align:left;cursor:pointer;font:inherit;color:inherit; }
+  .tile.sel { border-color:var(--electric-text);box-shadow:0 0 0 2px rgba(var(--electric-tint),.15); }
+  .tile .v { font-size:22px;font-weight:700;margin-top:4px; }
+  .tile .d { font-size:11px;color:var(--text-muted); }
+  .muted { color:var(--text-muted); }
+  td .badge { white-space:nowrap; }
+  .rut { font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted); }
+  @media (max-width: 720px) { .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+<link rel="stylesheet" href="/assets/tailwind.css">
+</head>
+<body class="flex h-screen overflow-hidden">
+
+<aside id="sidebar" class="sidebar"></aside>
+
+<div class="flex-1 flex flex-col overflow-hidden">
+  <header style="background:var(--bg-800);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px;">
+    <div>
+      <h1 style="font-size:16px;font-weight:700;color:var(--text);">Asistencia automática</h1>
+      <p style="font-size:11px;color:var(--text-muted);margin-top:2px;">Turnos tomados cruzados con la producción (EDP) · la marca manual de Asistencia siempre manda</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <select class="input" id="f-tienda" style="width:180px;" onchange="cargar()"><option value="">Todas las tiendas</option></select>
+      <select class="input" id="f-rol" style="width:140px;" onchange="cargar()">
+        <option value="">Todos los roles</option><option>Picker</option><option>Shopper</option><option>Driver</option>
+      </select>
+      <input type="date" class="input" id="f-desde" style="width:145px;" onchange="cargar()" aria-label="Desde">
+      <input type="date" class="input" id="f-hasta" style="width:145px;" onchange="cargar()" aria-label="Hasta">
+      <button class="btn-secondary" onclick="descargar()"><i data-lucide="download" style="width:13px;height:13px;"></i> Excel</button>
+    </div>
+  </header>
+
+  <div class="flex-1 overflow-y-auto" style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;">
+    <p id="info" style="font-size:12px;color:var(--text-muted);"></p>
+    <div class="tabs">
+      <button class="tab active" id="tab-karriers" onclick="verTab('karriers')">Por Karrier (regla de 7 días)</button>
+      <button class="tab" id="tab-turnos" onclick="verTab('turnos')">Por turno</button>
+    </div>
+
+    <!-- Por Karrier -->
+    <section id="sec-karriers" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="tiles" id="tiles-k"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <input class="input" id="buscar-k" placeholder="Buscar nombre o RUT..." style="width:240px;" oninput="renderKarriers()">
+      </div>
+      <div class="card" style="overflow:hidden;"><div class="tbl-wrap"><table>
+        <thead><tr><th>Karrier</th><th>Rol</th><th>Estado</th><th>Última asistencia</th><th>Días sin asistir</th><th>Turnos (30 días)</th><th>Asistidos</th><th>No asistidos</th><th>Última tienda</th></tr></thead>
+        <tbody id="tbody-k"></tbody>
+      </table></div></div>
+      <p class="muted" style="font-size:11.5px;">Se evalúa a quien tomó al menos un turno en una tienda con producción en los últimos 30 días (contados hasta la última fecha del EDP). Si su última asistencia fue hace más de 7 días queda <b>No asiste</b>. Es solo una marca: puede seguir tomando turnos. La tienda, rol y fechas de arriba no filtran esta vista.</p>
+    </section>
+
+    <!-- Por turno -->
+    <section id="sec-turnos" style="display:none;flex-direction:column;gap:14px;">
+      <div class="tiles" id="tiles-t"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <input class="input" id="buscar-t" placeholder="Buscar nombre o RUT..." style="width:240px;" oninput="renderTurnos()">
+        <select class="input" id="f-auto" style="width:230px;" onchange="renderTurnos()">
+          <option value="">Todos los resultados de producción</option>
+          <option value="ASISTIO">Con producción</option>
+          <option value="NO_ASISTIO">Sin producción</option>
+          <option value="PENDIENTE">Pendiente (EDP aún no llega)</option>
+          <option value="SIN_DATOS">Sin datos de producción</option>
+          <option value="SIN_CRUCE">No encontrado en producción</option>
+        </select>
+      </div>
+      <div class="card" style="overflow:hidden;"><div class="tbl-wrap"><table>
+        <thead><tr><th>Fecha</th><th>Karrier</th><th>Rol</th><th>Tienda</th><th>Turno</th><th>Producción</th><th>Marca manual</th><th>Asistió</th></tr></thead>
+        <tbody id="tbody-t"></tbody>
+      </table></div></div>
+      <p id="nota-t" class="muted" style="font-size:11.5px;"></p>
+    </section>
+  </div>
+</div>
+
+<script src="/sidebar.js?v=20261130"></script>
+<script>
+const TURNO_LABEL = { AM: 'AM', PM: 'PM', FULL: 'Jornada completa', CAPACITACION: 'Capacitación' };
+const AUTO_BADGE = { ASISTIO: 'badge-electric', NO_ASISTIO: 'badge-red', PENDIENTE: 'badge-amber', SIN_DATOS: 'badge-muted', SIN_CRUCE: 'badge-muted' };
+const ESTADO_BADGE = { ASISTE: 'badge-electric', NO_ASISTE: 'badge-red', SIN_ASISTENCIAS: 'badge-amber', SIN_CRUCE: 'badge-muted' };
+const ESTADOS = [['NO_ASISTE', 'No asiste', '#dc2626', 'más de 7 días sin asistir'], ['ASISTE', 'Asiste', 'var(--electric-text)', 'asistió en los últimos 7 días'], ['SIN_ASISTENCIAS', 'Sin asistencias aún', '#b45309', 'tomó turnos hace 7 días o menos'], ['SIN_CRUCE', 'No encontrado', 'rgba(15,23,22,.55)', 'no se pudo cruzar con la producción']];
+const MAX_FILAS = 1500;
+let datosK = null, datosT = null, filtroEstado = '';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (iso) => iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '—';
+const hoyChile = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+function sumarDias(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const siNo = (v) => v === true ? '<span class="badge badge-electric">Sí</span>' : v === false ? '<span class="badge badge-red">No</span>' : '<span class="muted">—</span>';
+const coincide = (q, ...xs) => !q || xs.some((x) => String(x || '').toLowerCase().includes(q));
+
+function verTab(t) {
+  document.getElementById('tab-karriers').classList.toggle('active', t === 'karriers');
+  document.getElementById('tab-turnos').classList.toggle('active', t === 'turnos');
+  document.getElementById('sec-karriers').style.display = t === 'karriers' ? 'flex' : 'none';
+  document.getElementById('sec-turnos').style.display = t === 'turnos' ? 'flex' : 'none';
+}
+
+async function cargarTiendas() {
+  const r = await fetch('/api/turnos/admin/tiendas').then((x) => x.json());
+  document.getElementById('f-tienda').innerHTML = '<option value="">Todas las tiendas</option>' +
+    (r.tiendas || []).filter((t) => t.active).sort((a, b) => a.name.localeCompare(b.name)).map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+}
+
+function params() {
+  const p = new URLSearchParams({ dateFrom: document.getElementById('f-desde').value, dateTo: document.getElementById('f-hasta').value });
+  const t = document.getElementById('f-tienda').value, r = document.getElementById('f-rol').value;
+  if (t) p.set('storeId', t); if (r) p.set('role', r);
+  return p;
+}
+
+async function cargar() {
+  const desde = document.getElementById('f-desde').value, hasta = document.getElementById('f-hasta').value;
+  if (!desde || !hasta || hasta < desde) { document.getElementById('info').textContent = 'Elige un rango de fechas válido.'; return; }
+  document.getElementById('info').textContent = 'Cargando…';
+  const [t, k] = await Promise.all([
+    fetch(`/api/turnos/admin/asistencia-auto?${params()}`).then((x) => x.json()).catch(() => null),
+    datosK ? Promise.resolve(datosK) : fetch('/api/turnos/admin/asistencia-auto/karriers').then((x) => x.json()).catch(() => null),
+  ]);
+  datosT = t; datosK = k;
+  const p = (t && t.produccion) || (k && k.produccion);
+  document.getElementById('info').innerHTML = p
+    ? `Producción EDP (${esc(p.clientes.join(', '))}) cargada del <b>${fmt(p.desde)}</b> al <b>${fmt(p.hasta)}</b>. Los turnos posteriores quedan <i>Pendiente</i> hasta que llegue la producción; en tiendas sin producción (Tottus, Jumbo, etc.) la asistencia sigue siendo manual.`
+    : 'No hay producción cargada todavía (KPIs → Actualizar producción). Solo se consideran las marcas manuales.';
+  renderKarriers(); renderTurnos();
+}
+
+function renderKarriers() {
+  const lista = (datosK && datosK.karriers) || [];
+  const cuenta = (e) => lista.filter((k) => k.estado === e).length;
+  document.getElementById('tiles-k').innerHTML = ESTADOS.map(([e, l, c, d]) =>
+    `<button type="button" class="tile ${filtroEstado === e ? 'sel' : ''}" onclick="filtrarEstado('${e}')"><div class="label">${l}</div><div class="v" style="color:${c};">${cuenta(e)}</div><div class="d">${d}</div></button>`).join('');
+  const q = document.getElementById('buscar-k').value.trim().toLowerCase();
+  const filas = lista.filter((k) => (!filtroEstado || k.estado === filtroEstado) && coincide(q, k.nombre, k.rut));
+  document.getElementById('tbody-k').innerHTML = filas.slice(0, MAX_FILAS).map((k) => `<tr>
+      <td><div style="font-weight:600;">${esc(k.nombre)}</div><div class="rut">${esc(k.rut)}</div></td>
+      <td>${esc(k.rol || '—')}</td>
+      <td><span class="badge ${ESTADO_BADGE[k.estado]}">${esc(k.estadoLabel)}</span></td>
+      <td>${fmt(k.ultimaAsistencia)}</td>
+      <td>${k.diasSinAsistir ?? '—'}</td>
+      <td>${k.turnos}</td><td>${k.asistidos}</td><td>${k.noAsistidos}</td>
+      <td>${esc(k.ultimaTienda || '—')}</td></tr>`).join('')
+    || `<tr><td colspan="9" style="text-align:center;color:var(--text-faint);padding:24px;">${datosK && datosK.referencia ? 'Sin Karriers para este filtro.' : 'No hay producción cargada para evaluar la regla de 7 días.'}</td></tr>`;
+}
+function filtrarEstado(e) { filtroEstado = filtroEstado === e ? '' : e; renderKarriers(); }
+
+function renderTurnos() {
+  const res = datosT && datosT.resumen ? datosT.resumen.general : null;
+  const tile = (l, v, c, d) => `<div class="tile" style="cursor:default;"><div class="label">${l}</div><div class="v" style="color:${c};">${v}</div><div class="d">${d}</div></div>`;
+  document.getElementById('tiles-t').innerHTML = res ? tile('Asistieron', res.asistieron, 'var(--electric-text)', `de ${res.agendados} turnos tomados`) + tile('No asistieron', res.noAsistieron, '#dc2626', 'sin producción o marcados "No"')
+    + tile('Sin dato', res.sinDato, 'rgba(15,23,22,.55)', 'pendientes, sin producción o no cruzados') + tile('% Asistencia', res.pct == null ? '—' : res.pct + '%', '#12181a', 'asistieron / (asistieron + no)') : '';
+  const q = document.getElementById('buscar-t').value.trim().toLowerCase(), fa = document.getElementById('f-auto').value;
+  const filas = ((datosT && datosT.filas) || []).filter((f) => (!fa || f.auto === fa) && coincide(q, f.karrierName, f.karrierRut));
+  document.getElementById('tbody-t').innerHTML = filas.slice(0, MAX_FILAS).map((f) => `<tr>
+      <td style="white-space:nowrap;">${fmt(f.date)}</td>
+      <td><div style="font-weight:600;">${esc(f.karrierName)}</div><div class="rut">${esc(f.karrierRut)}</div></td>
+      <td>${esc(f.role || '—')}</td>
+      <td>${esc(f.storeName)}</td>
+      <td style="white-space:nowrap;">${TURNO_LABEL[f.shiftType] || f.shiftType}<br><span class="muted" style="font-size:11px;">${f.startTime}-${f.endTime}</span></td>
+      <td><span class="badge ${AUTO_BADGE[f.auto]}" title="${f.tiendasProd.length ? 'Tienda en producción: ' + esc(f.tiendasProd.join(', ')) : ''}">${esc(f.autoLabel)}${f.auto === 'ASISTIO' && f.pedidos ? ` · ${f.pedidos} ped.` : ''}</span></td>
+      <td>${siNo(f.manual)}</td>
+      <td>${siNo(f.efectiva)}${f.fuente ? `<div class="muted" style="font-size:10.5px;margin-top:2px;">${f.fuente === 'manual' ? 'por marca manual' : 'por producción'}</div>` : ''}</td></tr>`).join('')
+    || '<tr><td colspan="8" style="text-align:center;color:var(--text-faint);padding:24px;">Sin turnos tomados para este filtro.</td></tr>';
+  const total = datosT ? datosT.total : 0;
+  document.getElementById('nota-t').textContent = filas.length > MAX_FILAS || total > (datosT?.filas?.length || 0)
+    ? `Se muestran ${Math.min(filas.length, MAX_FILAS)} filas en pantalla; descarga el Excel para ver todo.` : '';
+}
+
+function descargar() { window.location.href = `/api/turnos/admin/asistencia-auto/export?${params()}`; }
+
+initSidebar('tu-asistencia-auto').then(async () => {
+  const hoy = hoyChile();
+  document.getElementById('f-hasta').value = hoy;
+  document.getElementById('f-desde').value = sumarDias(hoy, -13);
+  if (window.lucide) lucide.createIcons();
+  await cargarTiendas();
+  await cargar();
+});
+</script>
+</body>
+</html>

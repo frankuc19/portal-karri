@@ -2,6 +2,7 @@ const { Router } = require('express');
 const XLSX = require('xlsx');
 const multer = require('multer');
 const store = require('./turnosStore');
+const asistenciaAuto = require('./asistenciaAuto');
 const altasStore = require('../onboarding/altasStore');
 const { construirXlsx } = require('../excelExport');
 
@@ -451,6 +452,10 @@ adminRouter.get('/karriers', (_req, res) => res.json({ ok: true, karriers: store
 adminRouter.post('/karriers', (req, res) => {
   const { rut, name, phone } = req.body || {};
   if (!rut || !name) return res.status(400).json({ ok: false, error: 'RUT y nombre son requeridos' });
+  // Evita crear "gemelos" por error de tipeo (p. ej. un dígito cambiado).
+  if (!store.getKarrierByRut(rut) && !store.dvRutValido(rut)) {
+    return res.status(400).json({ ok: false, error: 'RUT inválido: revisa el dígito verificador.' });
+  }
   // RUT en formato único (sin puntos, con guion). Si ya existe ese RUT, saveKarrier
   // actualiza el registro en vez de crear un duplicado.
   const existente = store.getKarrierByRut(rut);
@@ -583,10 +588,74 @@ adminRouter.get('/asistencia', (req, res) => {
   const { storeId, date } = req.query;
   if (!date) return res.status(400).json({ ok: false, error: 'Falta la fecha' });
   try {
-    res.json({ ok: true, asistencia: store.listAsistenciaDia({ storeId: storeId || null, date }) });
+    const lista = store.listAsistenciaDia({ storeId: storeId || null, date });
+    // Resultado automático (producción) de cada turno, junto a la marca manual.
+    const { produccion, filas } = asistenciaAuto.filasAsistencia({ desde: date, hasta: date, storeId: storeId || null });
+    const auto = new Map(filas.map(f => [f.assignmentId, f]));
+    const asistencia = lista.map(x => {
+      const f = auto.get(x.assignmentId);
+      return { ...x, karrierRut: store.normalizarRut(x.karrierRut), auto: f?.auto || null, autoLabel: f?.autoLabel || null, pedidos: f?.pedidos || 0, tiendasProd: f?.tiendasProd || [] };
+    });
+    res.json({ ok: true, asistencia, produccion });
   } catch (e) {
     res.status(400).json({ ok: false, error: e.message, code: e.code || 'ERROR' });
   }
+});
+
+// ─── Asistencia automática (cruce con producción EDP) ─────────────────────────
+// Resumen para el Dashboard: general, por turno, por rol y turno × rol.
+adminRouter.get('/asistencia-resumen', (req, res) => {
+  const rango = resolverRangoFechas(req.query);
+  if (!rango) return res.status(400).json({ ok: false, error: 'Falta weekStart, date o dateFrom/dateTo' });
+  const { storeId, role } = req.query;
+  const { produccion, filas } = asistenciaAuto.filasAsistencia({ desde: rango.desde, hasta: rango.hasta, storeId: storeId || null, role: role || null });
+  res.json({ ok: true, rango, produccion, resumen: asistenciaAuto.resumir(filas) });
+});
+
+// Detalle por turno tomado: marca manual, resultado automático y efectivo.
+adminRouter.get('/asistencia-auto', (req, res) => {
+  const { dateFrom, dateTo, storeId, role } = req.query;
+  if (!dateFrom || !dateTo) return res.status(400).json({ ok: false, error: 'Falta el rango de fechas' });
+  const { produccion, filas } = asistenciaAuto.filasAsistencia({ desde: dateFrom, hasta: dateTo, storeId: storeId || null, role: role || null });
+  res.json({ ok: true, produccion, resumen: asistenciaAuto.resumir(filas), filas: filas.slice(0, 5000), total: filas.length });
+});
+
+// Estado por Karrier (regla de los 7 días). Solo marca, no bloquea.
+adminRouter.get('/asistencia-auto/karriers', (_req, res) => {
+  res.json({ ok: true, ...asistenciaAuto.estadosKarriers() });
+});
+
+const SI_NO = v => (v === true ? 'Sí' : v === false ? 'No' : '—');
+adminRouter.get('/asistencia-auto/export', async (req, res) => {
+  const { dateFrom, dateTo, storeId, role } = req.query;
+  if (!dateFrom || !dateTo) return res.status(400).json({ ok: false, error: 'Falta el rango de fechas' });
+  const { filas } = asistenciaAuto.filasAsistencia({ desde: dateFrom, hasta: dateTo, storeId: storeId || null, role: role || null });
+  const est = asistenciaAuto.estadosKarriers();
+  const buffer = await construirXlsx([
+    {
+      name: 'Por turno',
+      rows: filas.map(f => ({
+        Fecha: f.date, Karrier: f.karrierName, RUT: f.karrierRut, Rol: f.role || '—', Tienda: f.storeName,
+        Turno: TURNO_LABEL_XLSX[f.shiftType] || f.shiftType, Horario: `${f.startTime}-${f.endTime}`,
+        'Producción': f.autoLabel, Pedidos: f.pedidos || '', 'Marca manual': SI_NO(f.manual),
+        'Asistió': SI_NO(f.efectiva), Fuente: f.fuente === 'manual' ? 'Manual' : f.fuente === 'produccion' ? 'Producción' : '—',
+      })),
+      cols: [{ wch: 11 }, { wch: 28 }, { wch: 12 }, { wch: 9 }, { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 26 }, { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 11 }],
+    },
+    {
+      name: 'Por Karrier',
+      rows: est.karriers.map(k => ({
+        Karrier: k.nombre, RUT: k.rut, Rol: k.rol || '—', Estado: k.estadoLabel,
+        'Última asistencia': k.ultimaAsistencia || '—', 'Días sin asistir': k.diasSinAsistir ?? '—',
+        'Turnos (30 días)': k.turnos, Asistidos: k.asistidos, 'No asistidos': k.noAsistidos, 'Última tienda': k.ultimaTienda,
+      })),
+      cols: [{ wch: 28 }, { wch: 12 }, { wch: 9 }, { wch: 26 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 11 }, { wch: 24 }],
+    },
+  ]);
+  const filename = `asistencia_automatica_${dateFrom}_${dateTo}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(buffer);
 });
 
 adminRouter.put('/asistencia/:assignmentId', (req, res) => {

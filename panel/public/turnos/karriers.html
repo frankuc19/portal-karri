@@ -46,7 +46,7 @@
     <div class="card" style="overflow:hidden;">
       <div class="tbl-wrap">
         <table>
-          <thead><tr><th>Nombre</th><th>RUT</th><th>Teléfono</th><th>Estado</th><th></th></tr></thead>
+          <thead><tr><th>Nombre</th><th>RUT</th><th>Teléfono</th><th>Estado</th><th>Asistencia</th><th></th></tr></thead>
           <tbody id="tbody-karriers"></tbody>
         </table>
       </div>
@@ -81,14 +81,34 @@
   </div>
 </div>
 
-<script src="/sidebar.js?v=20261127"></script>
+<script src="/sidebar.js?v=20261130"></script>
 <script>
 let karriers = [];
 let editingRut = null;
+let asistencia = new Map(); // rut (solo dígitos) -> estado de la regla de 7 días
+const digitos = (r) => String(r || '').toUpperCase().replace(/[^0-9K]/g, '');
+function dvValido(rut) {
+  const d = digitos(rut); if (d.length < 2) return false;
+  const b = d.slice(0, -1); let s = 0, f = 2;
+  for (let i = b.length - 1; i >= 0; i--) { s += Number(b[i]) * f; f = f === 7 ? 2 : f + 1; }
+  const r = 11 - (s % 11);
+  return (r === 11 ? '0' : r === 10 ? 'K' : String(r)) === d.slice(-1);
+}
+const ESTADO_BADGE = { ASISTE: 'badge-electric', NO_ASISTE: 'badge-red', SIN_ASISTENCIAS: 'badge-amber', SIN_CRUCE: 'badge-muted' };
+function badgeAsistencia(k) {
+  const e = asistencia.get(digitos(k.rut));
+  if (!e) return '<span style="color:var(--text-faint);font-size:11px;">Sin turnos Walmart recientes</span>';
+  const dias = e.diasSinAsistir != null ? ` · ${e.diasSinAsistir} d` : '';
+  return `<span class="badge ${ESTADO_BADGE[e.estado] || 'badge-muted'}" title="Última asistencia: ${e.ultimaAsistencia || '—'}">${e.estadoLabel}${dias}</span>`;
+}
 
 async function cargar() {
-  const r = await fetch('/api/turnos/admin/karriers').then(x => x.json());
+  const [r, a] = await Promise.all([
+    fetch('/api/turnos/admin/karriers').then(x => x.json()),
+    fetch('/api/turnos/admin/asistencia-auto/karriers').then(x => x.json()).catch(() => ({})),
+  ]);
   karriers = r.karriers || [];
+  asistencia = new Map((a.karriers || []).map(k => [digitos(k.rut), k]));
   render();
 }
 
@@ -99,9 +119,10 @@ function render() {
   document.getElementById('tbody-karriers').innerHTML = filtrados.map(k => `
     <tr>
       <td style="font-weight:600;">${k.name}</td>
-      <td class="td-mono">${k.rut}</td>
+      <td class="td-mono">${k.rut}${dvValido(k.rut) ? '' : ' <span class="badge badge-amber" title="El dígito verificador no corresponde: revisa si el RUT está bien escrito">DV inválido</span>'}</td>
       <td>${k.phone || '—'}</td>
       <td>${badge[k.status] || badge.ACTIVE}</td>
+      <td>${badgeAsistencia(k)}</td>
       <td style="display:flex;gap:4px;">
         <button class="btn-ghost" onclick='editar(${JSON.stringify(k.rut)})'><i data-lucide="pencil" style="width:13px;height:13px;"></i></button>
         <button class="btn-ghost" onclick='eliminar(${JSON.stringify(k.rut)})'><i data-lucide="trash-2" style="width:13px;height:13px;"></i></button>

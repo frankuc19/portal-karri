@@ -79,6 +79,7 @@
         { label: 'Karriers',       href: '/turnos/karriers.html',      icon: 'users',             key: 'tu-karriers'  },
         { label: 'Asignaciones',  href: '/turnos/asignaciones.html',  icon: 'repeat',            key: 'tu-asignaciones' },
         { label: 'Asistencia',    href: '/turnos/asistencia.html',    icon: 'clipboard-check',   key: 'tu-asistencia' },
+        { label: 'Asistencia automática', href: '/turnos/asistencia-auto.html', icon: 'activity', key: 'tu-asistencia-auto' },
         { label: 'Configuración', href: '/turnos/configuracion.html', icon: 'settings',          key: 'tu-config' },
       ],
     },
@@ -258,6 +259,10 @@
       if (chevron) chevron.style.transform = open ? 'rotate(0deg)' : 'rotate(-90deg)';
     }
     window._sidebarToggle = toggleSection;
+
+    // La sección de la página actual se muestra abierta (sin guardarlo), así
+    // el ítem activo siempre queda a la vista.
+    SECTIONS.forEach(s => { if (s.items.some(i => i.key === activeKey) && collapsed[s.perm] !== false) collapsed[s.perm] = false; });
 
     const navHTML = SECTIONS
       .filter(s => perms.includes(s.perm))

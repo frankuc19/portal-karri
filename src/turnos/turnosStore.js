@@ -11,8 +11,6 @@ const ASIG_FILE       = path.join(DATA_DIR, 'turnos_asignaciones.json');
 const KARRIERS_FILE  = path.join(DATA_DIR, 'turnos_karriers.json');
 const SETTINGS_FILE  = path.join(DATA_DIR, 'turnos_settings.json');
 const SEED_MARKER_FILE = path.join(DATA_DIR, 'turnos_seed_v1.json');
-// Marca de que ya se normalizaron/deduplicaron los Karriers una vez (ver getKarriers).
-const KARRIERS_NORM_MARKER = path.join(DATA_DIR, 'turnos_karriers_norm_v1.json');
 const ASISTENCIA_FILE   = path.join(DATA_DIR, 'turnos_asistencia.json');
 const OBSERVACIONES_FILE = path.join(DATA_DIR, 'turnos_observaciones.json');
 const AUDITORIA_FILE    = path.join(DATA_DIR, 'turnos_auditoria.json');
@@ -20,8 +18,8 @@ const AUDITORIA_MAX     = 5000; // registro acotado para no crecer sin límite
 
 const SHIFT_TYPES = {
   AM:   { code: 'AM',   name: 'Mañana',   startTime: '08:00', endTime: '14:00' },
-  PM:   { code: 'PM',   name: 'Tarde',    startTime: '14:00', endTime: '20:00' },
-  FULL: { code: 'FULL', name: 'Jornada completa', startTime: '08:00', endTime: '20:00' },
+  PM:   { code: 'PM',   name: 'Tarde',    startTime: '14:00', endTime: '20:30' },
+  FULL: { code: 'FULL', name: 'Jornada completa', startTime: '08:00', endTime: '20:30' },
   CAPACITACION: { code: 'CAPACITACION', name: 'Capacitación', startTime: '10:30', endTime: '11:30' },
 };
 
@@ -295,14 +293,79 @@ function dedupKarriers(list) {
   return { list: [...porRut.values()], cambios };
 }
 
+// ── Unificación de RUT (corre una vez por arranque del servidor) ────────────
+// 1) Karriers con el mismo RUT escrito distinto (puntos, guion, etc.) → uno.
+// 2) "Gemelos" por error de tipeo: mismo nombre, uno con dígito verificador
+//    inválido y el otro válido, que difieren en 1–2 dígitos → se fusiona el
+//    inválido en el válido.
+// 3) Asignaciones: el RUT se guarda en el formato único (antes quedaba tal
+//    como se escribió: "16.709.763-4", "167097634", "16709763=4"…), y las del
+//    RUT con DV inválido pasan al RUT correcto.
+// Es idempotente: si no hay nada que unificar, no escribe.
+function dvRutValido(rut) {
+  const d = soloDigitosRut(rut);
+  if (d.length < 2 || !/^\d+$/.test(d.slice(0, -1))) return false;
+  const body = d.slice(0, -1);
+  let s = 0, f = 2;
+  for (let i = body.length - 1; i >= 0; i--) { s += Number(body[i]) * f; f = f === 7 ? 2 : f + 1; }
+  const r = 11 - (s % 11);
+  return (r === 11 ? '0' : r === 10 ? 'K' : String(r)) === d.slice(-1);
+}
+function nombreClave(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function digitosDistintos(a, b) {
+  const x = soloDigitosRut(a), y = soloDigitosRut(b);
+  if (x.length !== y.length) return Infinity;
+  let n = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) n++;
+  return n;
+}
+let _rutsUnificados = false;
+function unificarRuts() {
+  if (_rutsUnificados) return;
+  _rutsUnificados = true;
+  try {
+    let { list, cambios } = dedupKarriers(readJson(KARRIERS_FILE, []));
+
+    const remap = new Map(); // rut con DV inválido -> rut correcto
+    const grupos = new Map();
+    for (const k of list) {
+      const c = nombreClave(k.name);
+      if (c) grupos.set(c, (grupos.get(c) || []).concat(k));
+    }
+    for (const g of grupos.values()) {
+      if (g.length < 2) continue;
+      const validos = g.filter(k => dvRutValido(k.rut));
+      if (validos.length !== 1) continue; // ambiguo: no se toca
+      const bueno = validos[0];
+      for (const k of g) {
+        if (k === bueno || dvRutValido(k.rut) || digitosDistintos(k.rut, bueno.rut) > 2) continue;
+        remap.set(k.rut, bueno.rut);
+        if (!bueno.phone && k.phone) bueno.phone = k.phone;
+        if (k.status === 'ACTIVE') bueno.status = 'ACTIVE';
+        if (k.createdAt && (!bueno.createdAt || k.createdAt < bueno.createdAt)) bueno.createdAt = k.createdAt;
+      }
+    }
+    if (remap.size) { list = list.filter(k => !remap.has(k.rut)); cambios = true; }
+    if (cambios) writeJson(KARRIERS_FILE, list);
+
+    const asig = readJson(ASIG_FILE, []);
+    let n = 0;
+    for (const a of asig) {
+      const nr = normalizarRut(a.karrierRut);
+      const fin = remap.get(nr) || nr;
+      if (fin && fin !== a.karrierRut) { a.karrierRut = fin; n++; }
+    }
+    if (n) writeJson(ASIG_FILE, asig);
+    if (cambios || n) console.log(`[Turnos] RUT unificados: ${remap.size} Karriers con DV mal escrito fusionados, ${n} asignaciones normalizadas.`);
+  } catch (e) {
+    console.error('[Turnos] Error unificando RUT:', e.message);
+  }
+}
+
 function getKarriers() {
-  const list = readJson(KARRIERS_FILE, []);
-  // Migración única: normaliza el RUT y fusiona duplicados ya existentes.
-  if (readJson(KARRIERS_NORM_MARKER, null) !== null) return list;
-  const { list: unificados, cambios } = dedupKarriers(list);
-  if (cambios) writeJson(KARRIERS_FILE, unificados);
-  writeJson(KARRIERS_NORM_MARKER, { appliedAt: new Date().toISOString() });
-  return cambios ? unificados : list;
+  unificarRuts();
+  return readJson(KARRIERS_FILE, []);
 }
 function getKarrierByRut(rut) { return getKarriers().find(k => mismoRut(k.rut, rut)) || null; }
 function saveKarrier(karrier) {
@@ -414,7 +477,7 @@ function generarSemana(storeId, weekStartDate) {
 }
 
 // ─── Asignaciones (toma de turnos) ─────────────────────────────────────────────
-function getAsignaciones() { return readJson(ASIG_FILE, []); }
+function getAsignaciones() { unificarRuts(); return readJson(ASIG_FILE, []); }
 function getAsignacionById(id) { return getAsignaciones().find(a => a.id === id) || null; }
 function saveAsignacion(a) {
   const list = getAsignaciones();
@@ -911,6 +974,7 @@ function listAsistenciaDia({ storeId, date }) {
         assignmentId: a.id,
         karrierRut: a.karrierRut,
         karrierName: a.karrierName,
+        role: a.role || null,
         storeId: slot.storeId,
         storeName: tienda?.name || '—',
         date: slot.date,
@@ -969,7 +1033,7 @@ function listBitacora({ storeId, dateFrom, dateTo } = {}) {
 
 module.exports = {
   SHIFT_TYPES, ROLES, horarioDeTurno,
-  normalizarRut, soloDigitosRut, mismoRut,
+  normalizarRut, soloDigitosRut, mismoRut, dvRutValido,
   normalizarRolPorCliente, determinarRolKarrier, cuposDisponibles,
   getSettings, saveSettings,
   getTiendas, getTiendaById, saveTienda, deleteTienda,

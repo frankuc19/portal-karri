@@ -410,6 +410,7 @@ const PAGE_SECTION = {
   '/turnos/karriers.html':             'turnos',
   '/turnos/asignaciones.html':         'turnos',
   '/turnos/asistencia.html':           'turnos',
+  '/turnos/asistencia-auto.html':      'turnos',
   '/turnos/configuracion.html':        'turnos',
   '/agenda/index.html':                'agenda',
   '/agenda/app.html':                  'agenda',

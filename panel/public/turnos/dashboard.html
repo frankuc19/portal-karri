@@ -18,6 +18,12 @@
   tr:last-child td { border-bottom:none; }
   tr:hover td { background:rgba(15,23,22,.02); }
   .kpi-card:hover { border-color:rgba(15,23,22,.13); }
+  .asis-general { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px; }
+  .asis-tile { border:1px solid rgba(15,23,22,.07);border-radius:10px;padding:12px 14px; }
+  .asis-tile .v { font-size:22px;font-weight:700;margin-top:4px; }
+  .asis-cell b { font-size:13px; }
+  .asis-cell .sub { font-size:10.5px;color:var(--text-muted);margin-top:2px; }
+  @media (max-width: 720px) { .asis-general { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   .cov-cell { display:inline-flex;align-items:center;justify-content:center;min-width:48px;padding:3px 8px;border-radius:6px;font-weight:700;font-size:11.5px; }
   .cov-ok    { background:rgba(5,150,105,.12); color:#059669; }
   .cov-warn  { background:rgba(180,83,9,.12);  color:#b45309; }
@@ -101,6 +107,26 @@
       </div>
     </div>
 
+    <!-- Asistencia: general, por turno y por rol -->
+    <div class="card" style="overflow:hidden;">
+      <div style="padding:16px 20px;border-bottom:1px solid rgba(15,23,22,.07);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+        <div>
+          <p style="font-size:13px;font-weight:600;color:var(--text);">Asistencia</p>
+          <p id="asis-nota" style="font-size:11px;color:var(--text-muted);margin-top:2px;"></p>
+        </div>
+        <a class="btn-secondary" href="/turnos/asistencia-auto.html"><i data-lucide="activity" style="width:13px;height:13px;"></i> Ver detalle</a>
+      </div>
+      <div style="padding:16px 20px;display:flex;flex-direction:column;gap:16px;">
+        <div id="asis-general" class="asis-general"></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Turno</th><th>Picker</th><th>Shopper</th><th>Driver</th><th>Total</th></tr></thead>
+            <tbody id="tbody-asis"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- Gráfico: cupos, agendados y cobertura por tienda -->
     <div class="card" style="overflow:hidden;">
       <div style="padding:16px 20px;border-bottom:1px solid rgba(15,23,22,.07);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
@@ -154,7 +180,7 @@
   </div>
 </div>
 
-<script src="/sidebar.js?v=20261127"></script>
+<script src="/sidebar.js?v=20261130"></script>
 <script>
 const DIAS = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const TURNO_LABEL = { AM:'AM', PM:'PM', FULL:'FULL', CAPACITACION:'Capacitación' };
@@ -183,6 +209,33 @@ function fmtFecha(dateStr) {
   const d = new Date(dateStr + 'T00:00:00');
   return `${DIAS[d.getDay()]} ${d.getDate()}/${d.getMonth()+1}`;
 }
+// ── Asistencia (marca manual o, si no hay, producción EDP) ──
+const ROLES_A = ['Picker', 'Shopper', 'Driver'];
+const TURNOS_A = [['AM', 'Mañana (AM)'], ['PM', 'Tarde (PM)'], ['FULL', 'Jornada completa'], ['CAPACITACION', 'Capacitación']];
+function fmtCortaA(iso) { return iso ? iso.slice(8, 10) + '-' + iso.slice(5, 7) : '—'; }
+function celdaAsis(o, total) {
+  if (!o || !o.agendados) return '<td style="color:var(--text-faint);">—</td>';
+  const pct = o.pct == null ? '<span style="color:var(--text-faint);font-size:11px;">sin dato</span>' : `<span class="cov-cell ${covClass(o.pct)}">${o.pct}%</span>`;
+  return `<td class="asis-cell" style="${total ? 'background:#f8f9f8;' : ''}"><b>${o.asistieron}</b><span style="color:var(--text-muted);">/${o.agendados}</span> ${pct}
+    <div class="sub">${o.noAsistieron} no asistieron · ${o.sinDato} sin dato</div></td>`;
+}
+function renderAsistencia(r) {
+  const gen = document.getElementById('asis-general'), tb = document.getElementById('tbody-asis'), nota = document.getElementById('asis-nota');
+  if (!r || !r.ok) { gen.innerHTML = ''; tb.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-faint);padding:18px;">No se pudo cargar la asistencia.</td></tr>'; nota.textContent = ''; return; }
+  const { general: g, porTurno, porRol, matriz, fuentes } = r.resumen;
+  const tile = (label, v, color, sub) => `<div class="asis-tile"><div class="label">${label}</div><div class="v" style="color:${color};">${v}</div><div style="font-size:11px;color:var(--text-muted);">${sub}</div></div>`;
+  gen.innerHTML =
+    tile('Asistieron', g.asistieron, 'var(--electric-text)', `de ${g.agendados} turnos tomados`) +
+    tile('No asistieron', g.noAsistieron, '#dc2626', 'sin producción o marcados "No"') +
+    tile('Sin dato', g.sinDato, 'rgba(15,23,22,.55)', 'pendientes, sin producción o sin marcar') +
+    tile('% Asistencia', g.pct == null ? '—' : g.pct + '%', '#12181a', 'asistieron / (asistieron + no)');
+  tb.innerHTML = TURNOS_A.map(([t, l]) => `<tr><td style="font-weight:600;">${l}</td>${ROLES_A.map(rol => celdaAsis(matriz[t][rol])).join('')}${celdaAsis(porTurno[t], true)}</tr>`).join('') +
+    `<tr><td style="font-weight:700;background:#f8f9f8;">Total</td>${ROLES_A.map(rol => celdaAsis(porRol[rol], true)).join('')}${celdaAsis(g, true)}</tr>`;
+  nota.textContent = r.produccion
+    ? `Marca manual de Asistencia o, si no hay, producción EDP (${r.produccion.clientes.join(', ') || '—'}) cargada hasta el ${fmtCortaA(r.produccion.hasta)} · ${fuentes.automatica} por producción, ${fuentes.manual} manuales`
+    : `Solo marcas manuales (no hay producción cargada) · ${fuentes.manual} manuales`;
+}
+
 function covClass(p) {
   if (p >= settings.minimumCoverageTarget) return 'cov-ok';
   if (p >= settings.minimumCoverageWarning) return 'cov-warn';
@@ -382,6 +435,8 @@ async function cargarTodo() {
     document.getElementById('kpi-deficit').textContent   = kpis.kpis.deficit;
     document.getElementById('kpi-tiendas').textContent   = kpis.kpis.tiendasActivas;
   }
+
+  fetch(`/api/turnos/admin/asistencia-resumen?${params}`).then(x => x.json()).then(renderAsistencia).catch(() => renderAsistencia(null));
 
   const cov = await fetch(`/api/turnos/admin/cobertura?${params}`).then(x => x.json());
   ultimasFilas = cov.ok ? cov.cobertura.filas : [];

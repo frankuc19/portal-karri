@@ -67,7 +67,7 @@
       <div class="tbl-wrap">
         <table>
           <thead><tr>
-            <th>Karrier</th><th>Tienda</th><th>Turno</th><th>Asistencia</th><th>Hora</th><th style="min-width:260px;">Observaciones (bitácora)</th>
+            <th>Karrier</th><th>Rol</th><th>Tienda</th><th>Turno</th><th>Producción</th><th>Asistencia</th><th>Hora</th><th style="min-width:260px;">Observaciones (bitácora)</th>
           </tr></thead>
           <tbody id="tbody-asistencia"></tbody>
         </table>
@@ -96,11 +96,22 @@
   </div>
 </div>
 
-<script src="/sidebar.js?v=20261127"></script>
+<script src="/sidebar.js?v=20261130"></script>
 <script>
 const TURNO_LABEL = { AM:'AM', PM:'PM', FULL:'FULL', CAPACITACION:'Capacitación' };
 let tiendas = [];
 let filas = [];
+let produccion = null;
+
+// Resultado automático según la producción (EDP). La marca manual (Sí/No)
+// siempre manda; esto sirve de referencia para marcar.
+const AUTO_BADGE = { ASISTIO: 'badge-electric', NO_ASISTIO: 'badge-red', PENDIENTE: 'badge-amber', SIN_DATOS: 'badge-muted', SIN_CRUCE: 'badge-muted' };
+function badgeProduccion(f) {
+  if (!f.auto) return '<span style="color:var(--text-faint);">—</span>';
+  const extra = f.auto === 'ASISTIO' && f.pedidos ? ` · ${f.pedidos} ped.` : '';
+  return `<span class="badge ${AUTO_BADGE[f.auto]}" title="${f.tiendasProd && f.tiendasProd.length ? 'Tienda en producción: ' + f.tiendasProd.join(', ') : ''}">${f.autoLabel}${extra}</span>`;
+}
+function fmtCorta(iso) { return iso ? iso.slice(8, 10) + '-' + iso.slice(5, 7) + '-' + iso.slice(0, 4) : '—'; }
 
 function hoyStr() { return new Date().toISOString().slice(0, 10); }
 function hoy() { document.getElementById('filtro-fecha').value = hoyStr(); cargar(); }
@@ -121,12 +132,14 @@ async function cargar() {
   if (storeId) params.set('storeId', storeId);
   const r = await fetch(`/api/turnos/admin/asistencia?${params}`).then(x => x.json());
   filas = r.ok ? r.asistencia : [];
+  produccion = r.produccion || null;
 
   const presentes = filas.filter(f => f.asistio === true).length;
   const ausentes  = filas.filter(f => f.asistio === false).length;
   const sinMarcar = filas.length - presentes - ausentes;
   document.getElementById('resumen').textContent =
-    `${filas.length} agendados · ${presentes} presentes · ${ausentes} ausentes · ${sinMarcar} sin marcar`;
+    `${filas.length} agendados · ${presentes} presentes · ${ausentes} ausentes · ${sinMarcar} sin marcar` +
+    (produccion ? ` · Producción (EDP) cargada hasta el ${fmtCorta(produccion.hasta)}` : ' · Sin producción cargada');
 
   render();
 }
@@ -134,7 +147,7 @@ async function cargar() {
 function render() {
   const tbody = document.getElementById('tbody-asistencia');
   if (filas.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text-faint);padding:24px;">Nadie agendado para este filtro.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-faint);padding:24px;">Nadie agendado para este filtro.</td></tr>`;
     if (window.lucide) lucide.createIcons();
     return;
   }
@@ -144,8 +157,10 @@ function render() {
         <div style="font-weight:600;">${f.karrierName}</div>
         <div class="td-mono" style="font-size:11px;color:var(--text-muted);">${f.karrierRut}</div>
       </td>
+      <td>${f.role || '<span style="color:var(--text-faint);">—</span>'}</td>
       <td>${f.storeName}</td>
       <td>${TURNO_LABEL[f.shiftType]}<br><span style="font-size:11px;color:var(--text-muted);">${f.startTime}-${f.endTime}</span></td>
+      <td>${badgeProduccion(f)}</td>
       <td>
         <div class="asist-toggle" id="asist-${f.assignmentId}">
           <button class="asist-btn si ${f.asistio === true ? 'active' : ''}" onclick='marcarAsistencia(${JSON.stringify(f.assignmentId)}, true)'>Sí</button>
