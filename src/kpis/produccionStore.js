@@ -5,7 +5,7 @@
 const fs   = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
-const { descargarEdp } = require('./driveEdp');
+const { planEdp, descargarArchivo } = require('./driveEdp');
 
 const DATA_DIR    = process.env.DATA_DIR || path.join(__dirname, '../../data');
 const CACHE_FILE  = path.join(DATA_DIR, 'kpis_produccion.json');
@@ -33,10 +33,10 @@ function guardarCache(data) {
 }
 
 // Parsea el buffer del xlsx en un worker; resuelve con el agregado.
-function parsearEnWorker(buffer) {
+function parsearEnWorker(partes) {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const worker = new Worker(WORKER_PATH, { workerData: { buffer } });
+    const worker = new Worker(WORKER_PATH, { workerData: { partes } });
     worker.once('message', (msg) => {
       settled = true; worker.terminate();
       if (!msg || !msg.ok) return reject(new Error(msg && msg.__error ? msg.__error : 'Error parseando el EDP'));
@@ -59,13 +59,27 @@ async function refrescar() {
   }
   _refrescando = true;
   try {
-    const { archivo, buffer } = await descargarEdp();
-    const agg = await parsearEnWorker(buffer);
+    // Consolidado más reciente + históricos para las fechas que no cubre.
+    const plan = await planEdp();
+    const partes = [];
+    for (const p of plan) partes.push({ buffer: await descargarArchivo(p.archivo), antesDe: p.antesDe });
+    const agg = await parsearEnWorker(partes);
+    const archivo = plan[0].archivo;
+    const historicos = plan.slice(1).map((p, i) => ({
+      id: p.archivo.id, nombre: p.archivo.name, antesDe: p.antesDe, filas: (agg.filasPorParte || [])[i + 1] || 0,
+    })).filter(h => h.filas > 0);
     const data = {
       ok: true,
       formato: 2,                     // v2: detalle pre-agregado (dims + grano) para filtros
       actualizadoAt: new Date().toISOString(),
-      fuente: { id: archivo.id, nombre: archivo.name, modifiedTime: archivo.modifiedTime, bytes: Number(archivo.size) || null },
+      fuente: {
+        id: archivo.id,
+        nombre: archivo.name + (historicos.length ? ` + histórico (${historicos.map(h => h.nombre).join(', ')})` : ''),
+        archivo: archivo.name,
+        modifiedTime: archivo.modifiedTime,
+        bytes: Number(archivo.size) || null,
+      },
+      historicos,
       hoja: agg.sheetName,
       filas: agg.filas,
       rango: agg.rango,

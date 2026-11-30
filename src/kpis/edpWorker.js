@@ -21,30 +21,10 @@ function interner() {
 }
 
 try {
-  const buf = Buffer.isBuffer(workerData.buffer) ? workerData.buffer : Buffer.from(workerData.buffer);
-  // SIN cellDates: las fechas llegan como número de serie de Excel y fechaCelda
-  // las convierte en UTC (cellDates:true corre un día según la zona del server).
-  const wb = XLSX.read(buf, { type: 'buffer' });
-  const sheetName = wb.SheetNames.find(n => /consolidado\s*edp/i.test(n)) || wb.SheetNames[0];
-  const ws = wb.Sheets[sheetName];
-  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, defval: '' });
-  if (!rows.length) throw new Error('La hoja de producción está vacía.');
-
-  const headers = rows[0].map(h => String(h || '').trim());
-  const iCliente  = idx(headers, ['cliente']);
-  const iFecha    = idx(headers, ['fecha']);
-  const iRol      = idx(headers, ['rol']);
-  const iOperador = idx(headers, ['nombre operador', 'operador']);
-  const iResp     = idx(headers, ['nombre responsable a pago o flotista', 'nombre responsable', 'responsable']);
-  const iPatente  = idx(headers, ['patente']);
-  const iCorreo   = idx(headers, ['correo', 'email']);
-  const iTienda   = idx(headers, ['tiendas', 'tienda']);
-  const iPedidos  = idx(headers, ['pedidos']);
-  const iMonto    = idx(headers, ['monto total pedido', 'monto total', 'total pedido']);
-
-  const nombreCol = iOperador !== -1 ? iOperador : iResp;
-  if (nombreCol === -1) throw new Error(`No se encontró la columna de nombre del operador. Encabezados: ${headers.join(', ')}`);
-  const get = (row, i) => (i === -1 || row[i] === undefined ? '' : row[i]);
+  // workerData.partes = [{ buffer, antesDe }]: el primero es el consolidado
+  // principal (completo); los siguientes son históricos y solo aportan filas
+  // con fecha < antesDe. Compatibilidad: workerData.buffer = un solo archivo.
+  const partes = workerData.partes || [{ buffer: workerData.buffer, antesDe: null }];
 
   // Operadores (identidad para el cruce): índice estable por nombre normalizado.
   const opIndex = new Map();
@@ -60,19 +40,60 @@ try {
 
   let filas = 0;
   let fechaMin = null, fechaMax = null;
+  let sheetName = null;
+  const filasPorParte = [];
+
+  for (let pi = 0; pi < partes.length; pi++) {
+  const antesDe = partes[pi].antesDe || null;
+  let filasParte = 0;
+  const buf = Buffer.isBuffer(partes[pi].buffer) ? partes[pi].buffer : Buffer.from(partes[pi].buffer);
+  partes[pi].buffer = null;        // libera memoria antes del siguiente archivo
+  // SIN cellDates: las fechas llegan como número de serie de Excel y fechaCelda
+  // las convierte en UTC (cellDates:true corre un día según la zona del server).
+  let wb = XLSX.read(buf, { type: 'buffer', dense: true });
+  const hoja = wb.SheetNames.find(n => /consolidado\s*edp/i.test(n)) || wb.SheetNames[0];
+  if (pi === 0) sheetName = hoja;
+  let rows = XLSX.utils.sheet_to_json(wb.Sheets[hoja], { header: 1, blankrows: false, defval: '' });
+  wb = null;
+  if (!rows.length) {
+    if (pi === 0) throw new Error('La hoja de producción está vacía.');
+    filasPorParte.push(0); continue;
+  }
+
+  const headers = rows[0].map(h => String(h || '').trim());
+  const iCliente  = idx(headers, ['cliente']);
+  const iFecha    = idx(headers, ['fecha']);
+  const iRol      = idx(headers, ['rol']);
+  const iOperador = idx(headers, ['nombre operador', 'operador']);
+  const iResp     = idx(headers, ['nombre responsable a pago o flotista', 'nombre responsable', 'responsable']);
+  const iPatente  = idx(headers, ['patente']);
+  const iCorreo   = idx(headers, ['correo', 'email']);
+  const iTienda   = idx(headers, ['tiendas', 'tienda']);
+  const iPedidos  = idx(headers, ['pedidos']);
+  const iMonto    = idx(headers, ['monto total pedido', 'monto total', 'total pedido']);
+
+  const nombreCol = iOperador !== -1 ? iOperador : iResp;
+  if (nombreCol === -1) {
+    if (pi === 0) throw new Error(`No se encontró la columna de nombre del operador. Encabezados: ${headers.join(', ')}`);
+    filasPorParte.push(0); continue;   // histórico con otro formato: se ignora
+  }
+  if (antesDe && iFecha === -1) { filasPorParte.push(0); continue; }
+  const get = (row, i) => (i === -1 || row[i] === undefined ? '' : row[i]);
 
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
     const nombre = String(get(row, nombreCol)).trim();
     const key = normNombre(nombre);
     if (!key) continue;
-    filas++;
+    const fechaISO = fechaCelda(get(row, iFecha));
+    // Histórico: solo las fechas que el consolidado más nuevo no cubre.
+    if (antesDe && (!fechaISO || fechaISO >= antesDe)) continue;
+    filas++; filasParte++;
 
     const cliente = String(get(row, iCliente)).trim() || '—';
     clientesStats.set(cliente, (clientesStats.get(cliente) || 0) + 1);
     const rol = String(get(row, iRol)).trim() || '—';
     const tienda = String(get(row, iTienda)).trim() || '—';
-    const fechaISO = fechaCelda(get(row, iFecha));
     if (fechaISO) {
       if (!fechaMin || fechaISO < fechaMin) fechaMin = fechaISO;
       if (!fechaMax || fechaISO > fechaMax) fechaMax = fechaISO;
@@ -95,6 +116,9 @@ try {
     if (acc) { acc[0] += pedidos; acc[1] += monto; }
     else granoMap.set(gk, [pedidos, monto]);
   }
+  rows = null;
+  filasPorParte.push(filasParte);
+  }
 
   const grano = [];
   for (const [gk, v] of granoMap) {
@@ -106,6 +130,7 @@ try {
     ok: true,
     sheetName,
     filas,
+    filasPorParte,
     rango: { desde: fechaMin, hasta: fechaMax },
     clientesStats: [...clientesStats.entries()].map(([cliente, n]) => ({ cliente, filas: n })).sort((a, b) => b.filas - a.filas),
     dims: {
