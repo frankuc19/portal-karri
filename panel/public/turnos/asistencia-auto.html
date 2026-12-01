@@ -69,7 +69,7 @@
         <thead><tr><th>Karrier</th><th>Rol</th><th>Estado</th><th>Última asistencia</th><th>Días sin asistir</th><th>Turnos (30 días)</th><th>Asistidos</th><th>No asistidos</th><th>Última tienda</th></tr></thead>
         <tbody id="tbody-k"></tbody>
       </table></div></div>
-      <p class="muted" style="font-size:11.5px;">Se evalúa a quien tomó al menos un turno en una tienda con producción en los últimos 30 días (contados hasta la última fecha del EDP). Si su última asistencia fue hace más de 7 días queda <b>No asiste</b>. Es solo una marca: puede seguir tomando turnos. La tienda, rol y fechas de arriba no filtran esta vista.</p>
+      <p class="muted" style="font-size:11.5px;">Se evalúa a quien tomó al menos un turno en una tienda con producción en los últimos 30 días (contados hasta la última fecha del EDP). Si su última asistencia fue hace más de 7 días queda <b>No asiste</b>. Es solo una marca: puede seguir tomando turnos. Con los filtros de arriba se listan los Karriers que tomaron turnos de esa tienda/rol entre esas fechas; la regla de 7 días se cuenta hasta la última fecha del EDP (o hasta la fecha "hasta", si es anterior).</p>
     </section>
 
     <!-- Por turno -->
@@ -137,7 +137,7 @@ async function cargar() {
   document.getElementById('info').textContent = 'Cargando…';
   const [t, k] = await Promise.all([
     fetch(`/api/turnos/admin/asistencia-auto?${params()}`).then((x) => x.json()).catch(() => null),
-    datosK ? Promise.resolve(datosK) : fetch('/api/turnos/admin/asistencia-auto/karriers').then((x) => x.json()).catch(() => null),
+    fetch(`/api/turnos/admin/asistencia-auto/karriers?${params()}`).then((x) => x.json()).catch(() => null),
   ]);
   datosT = t; datosK = k;
   const p = (t && t.produccion) || (k && k.produccion);

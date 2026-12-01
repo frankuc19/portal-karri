@@ -77,6 +77,15 @@ function indiceProduccion() {
   return idx;
 }
 
+// Última fecha con producción de un operador hasta `ref` (inclusive).
+function ultimaProdHasta(idx, op, ref) {
+  const m = idx.dias.get(op);
+  if (!m) return null;
+  let mejor = null;
+  for (const f of m.keys()) if (f <= ref && (!mejor || f > mejor)) mejor = f;
+  return mejor;
+}
+
 // ¿La producción cubre esta tienda? (EDP de Walmart cubre Walmart y Lider)
 function tiendaCubierta(nombre, idx) {
   const n = String(nombre || '').toUpperCase();
@@ -204,25 +213,40 @@ function resumir(filas) {
 // Estado por Karrier con la regla de los 7 días. Se evalúa a quien tomó al
 // menos un turno en una tienda con producción en los últimos 30 días (hasta
 // la última fecha del EDP). Es solo una marca: no bloquea la toma de turnos.
-function estadosKarriers() {
+//
+// Filtros opcionales { desde, hasta, storeId, role }: muestran solo a los
+// Karriers que tomaron un turno de esa tienda/rol entre esas fechas; sus
+// contadores (30 días) también se limitan a esa tienda/rol. La regla de 7 días
+// sigue contando hasta la última fecha del EDP (o "hasta", si es anterior) y
+// la última asistencia vale en cualquier tienda.
+function estadosKarriers({ desde = null, hasta = null, storeId = null, role = null } = {}) {
   const ctx = contexto();
   const { idx } = ctx;
   if (!idx || !idx.rango.hasta) return { produccion: infoProduccion(idx), referencia: null, karriers: [] };
-  const ref = idx.rango.hasta;
+  const conFiltro = Boolean(desde || hasta || storeId || role);
+  const ref = hasta && hasta < idx.rango.hasta ? hasta : idx.rango.hasta;
   const inicio = sumarDias(ref, -VENTANA_EVAL);
+  const coincideFiltro = (a, slot) => (!storeId || slot.storeId === storeId) && (!role || a.role === role);
 
   const porRut = new Map();
-  const ultimaManual = new Map(); // rut -> última fecha marcada "Sí" a mano
+  const ultimaManual = new Map(); // rut -> última fecha marcada "Sí" a mano (hasta ref)
+  const candidatos = new Map();   // rut -> { a, slot } del turno más reciente que calza con el filtro
   for (const a of store.getAsignaciones()) {
     if (a.status !== 'ACTIVE') continue;
     const slot = ctx.slots.get(a.slotId);
-    if (!slot || slot.date > ref) continue;
+    if (!slot) continue;
     const key = store.soloDigitosRut(a.karrierRut);
+    const tienda = ctx.tiendas.get(slot.storeId);
+    const cubierta = tiendaCubierta(tienda?.name, idx);
+    if (conFiltro && cubierta && coincideFiltro(a, slot)
+      && (!desde || slot.date >= desde) && (!hasta || slot.date <= hasta)) {
+      const c = candidatos.get(key);
+      if (!c || slot.date > c.slot.date) candidatos.set(key, { a, slot, tienda });
+    }
+    if (slot.date > ref) continue;
     const m = ctx.manual.get(a.id);
     if (m && m.asistio === true && (!ultimaManual.has(key) || slot.date > ultimaManual.get(key))) ultimaManual.set(key, slot.date);
-    if (slot.date < inicio) continue;
-    const tienda = ctx.tiendas.get(slot.storeId);
-    if (!tiendaCubierta(tienda?.name, idx)) continue;
+    if (slot.date < inicio || !cubierta || !coincideFiltro(a, slot)) continue;
     const f = filaDe(a, ctx);
     let k = porRut.get(key);
     if (!k) { k = { rut: f.karrierRut, nombre: a.karrierName, rol: a.role || null, turnos: 0, asistidos: 0, noAsistidos: 0, primerTurno: slot.date, ultimoTurno: slot.date, ultimaTienda: f.storeName }; porRut.set(key, k); }
@@ -232,15 +256,29 @@ function estadosKarriers() {
     if (slot.date >= k.ultimoTurno) { k.ultimoTurno = slot.date; k.ultimaTienda = f.storeName; if (a.role) k.rol = a.role; }
   }
 
+  // Con filtro: solo los candidatos. Los que tomaron turno en el rango pero
+  // ninguno en los 30 días evaluables (p. ej. solo turnos posteriores al EDP)
+  // entran igual, con contadores en 0.
+  let lista;
+  if (conFiltro) {
+    lista = [];
+    for (const [key, c] of candidatos) {
+      const k = porRut.get(key) || { rut: store.normalizarRut(c.a.karrierRut) || c.a.karrierRut, nombre: c.a.karrierName, rol: c.a.role || null, turnos: 0, asistidos: 0, noAsistidos: 0, primerTurno: c.slot.date, ultimoTurno: c.slot.date, ultimaTienda: c.tienda?.name || '—' };
+      lista.push([key, k]);
+    }
+  } else lista = [...porRut];
+
   const karriers = [];
-  for (const [key, k] of porRut) {
+  for (const [key, k] of lista) {
     const op = ctx.opDe(k.rut, k.nombre);
-    const ultProd = op !== null ? idx.ultima.get(op) || null : null;
+    const ultProdRaw = op !== null ? idx.ultima.get(op) || null : null;
+    const ultProd = ultProdRaw && ultProdRaw <= ref ? ultProdRaw : (ultProdRaw ? ultimaProdHasta(idx, op, ref) : null);
     const ultMan = ultimaManual.get(key) || null;
     const ultima = [ultProd, ultMan].filter(Boolean).sort().pop() || null;
     let estado, dias;
     if (ultima) { dias = diasEntre(ultima, ref); estado = dias > DIAS_LIMITE ? 'NO_ASISTE' : 'ASISTE'; }
     else if (op === null) { dias = null; estado = 'SIN_CRUCE'; }
+    else if (k.primerTurno > ref) { dias = null; estado = 'SIN_ASISTENCIAS'; }
     else { dias = diasEntre(k.primerTurno, ref); estado = dias > DIAS_LIMITE ? 'NO_ASISTE' : 'SIN_ASISTENCIAS'; }
     karriers.push({ ...k, estado, estadoLabel: ESTADO_LABEL[estado], ultimaAsistencia: ultima, diasSinAsistir: dias });
   }

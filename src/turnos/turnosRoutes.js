@@ -621,8 +621,9 @@ adminRouter.get('/asistencia-auto', (req, res) => {
 });
 
 // Estado por Karrier (regla de los 7 días). Solo marca, no bloquea.
-adminRouter.get('/asistencia-auto/karriers', (_req, res) => {
-  res.json({ ok: true, ...asistenciaAuto.estadosKarriers() });
+adminRouter.get('/asistencia-auto/karriers', (req, res) => {
+  const { dateFrom, dateTo, storeId, role } = req.query;
+  res.json({ ok: true, ...asistenciaAuto.estadosKarriers({ desde: dateFrom || null, hasta: dateTo || null, storeId: storeId || null, role: role || null }) });
 });
 
 const SI_NO = v => (v === true ? 'Sí' : v === false ? 'No' : '—');
@@ -630,7 +631,7 @@ adminRouter.get('/asistencia-auto/export', async (req, res) => {
   const { dateFrom, dateTo, storeId, role } = req.query;
   if (!dateFrom || !dateTo) return res.status(400).json({ ok: false, error: 'Falta el rango de fechas' });
   const { filas } = asistenciaAuto.filasAsistencia({ desde: dateFrom, hasta: dateTo, storeId: storeId || null, role: role || null });
-  const est = asistenciaAuto.estadosKarriers();
+  const est = asistenciaAuto.estadosKarriers({ desde: dateFrom, hasta: dateTo, storeId: storeId || null, role: role || null });
   const buffer = await construirXlsx([
     {
       name: 'Por turno',
