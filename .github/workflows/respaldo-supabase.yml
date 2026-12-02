@@ -1,0 +1,72 @@
+name: Respaldo Supabase
+
+# Respaldo diario de la base de Supabase (esquema public: portal + Estado de
+# Pago). Necesario mientras el proyecto esté en el plan Free, que no tiene
+# respaldos. El repo es PÚBLICO: el archivo se cifra con AES-256 antes de
+# subirlo, así que sin BACKUP_PASSPHRASE no se puede leer.
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL    Connect → Connection String → URI → Session pooler,
+#                      con la contraseña de la base reemplazada.
+#   BACKUP_PASSPHRASE  Clave larga para cifrar. Guardarla fuera de GitHub:
+#                      sin ella los respaldos no sirven.
+#
+# Restaurar:
+#   gpg --decrypt supabase_AAAA-MM-DD.dump.gpg > respaldo.dump
+#   pg_restore --no-owner --no-privileges -d "<URL destino>" respaldo.dump
+
+on:
+  schedule:
+    - cron: '0 7 * * *'     # 04:00 Chile (verano) / 03:00 (invierno)
+  workflow_dispatch:
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar secrets
+        id: check
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS:   ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
+            echo "::warning::Faltan SUPABASE_DB_URL o BACKUP_PASSPHRASE: respaldo omitido."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Instalar pg_dump 17 (misma versión que Supabase)
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Respaldar y cifrar
+        if: steps.check.outputs.ok == 'true'
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS:   ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          F="supabase_$(TZ=America/Santiago date +%F).dump"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" -Fc --no-owner --no-privileges -n public -f "$F"
+          echo "Tamaño del respaldo: $(du -h "$F" | cut -f1)"
+          /usr/lib/postgresql/17/bin/pg_restore --list "$F" | grep -c "TABLE DATA" | xargs echo "Tablas con datos:"
+          echo "$PASS" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 -o "$F.gpg" "$F"
+          rm -f "$F"
+          echo "ARCHIVO=$F.gpg" >> "$GITHUB_ENV"
+
+      - name: Guardar respaldo (14 días)
+        if: steps.check.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVO }}
+          path: ${{ env.ARCHIVO }}
+          retention-days: 14
+          if-no-files-found: error

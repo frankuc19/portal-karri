@@ -6,6 +6,7 @@
 -- solo la marca manual.
 -- Reemplaza los archivos JSON de DATA_DIR (Render) por tablas relacionales.
 -- Correr una vez en Supabase → SQL Editor. Es idempotente (if not exists).
+-- Después correr sql/portal_karri_ajustes_v2.sql (toma de turno atómica).
 --
 -- Convive con las tablas que YA existen de Estado de Pago
 -- (sql/estado_pago_cenco.sql y sql/estado_pago_falabella.sql):
@@ -41,6 +42,11 @@ exception when duplicate_object then null; end $$;
 -- Mantiene actualizado_at al día en cada UPDATE.
 create or replace function tg_actualizado_at() returns trigger language plpgsql as $$
 begin new.actualizado_at := now(); return new; end $$;
+
+-- Día actual en Chile: Supabase corre en UTC y current_date cambia de día a
+-- las 20:00/21:00 de Chile. Usar siempre hoy_cl() en reglas por fecha.
+create or replace function hoy_cl() returns date
+language sql stable as $$ select (now() at time zone 'America/Santiago')::date $$;
 
 -- Valida el dígito verificador de un RUT normalizado '12345678-9'.
 create or replace function rut_dv_valido(rut text) returns boolean
@@ -489,14 +495,14 @@ with ult as (
          min(fecha)                            as primer_turno,
          count(*)                              as turnos_tomados
   from v_asistencia
-  where fecha between current_date - 30 and current_date
+  where fecha between hoy_cl() - 30 and hoy_cl()
   group by karrier_id
 )
 select k.id as karrier_id, k.rut, k.nombre, u.turnos_tomados, u.ultima_asistencia,
-       current_date - u.ultima_asistencia as dias_sin_asistir,
-       case when u.ultima_asistencia is not null and current_date - u.ultima_asistencia > 7 then 'NO_ASISTE'
+       hoy_cl() - u.ultima_asistencia as dias_sin_asistir,
+       case when u.ultima_asistencia is not null and hoy_cl() - u.ultima_asistencia > 7 then 'NO_ASISTE'
             when u.ultima_asistencia is not null then 'ASISTE'
-            when current_date - u.primer_turno > 7 then 'NO_ASISTE'
+            when hoy_cl() - u.primer_turno > 7 then 'NO_ASISTE'
             else 'SIN_ASISTENCIAS' end as estado
 from karriers k
 join ult u on u.karrier_id = k.id;
