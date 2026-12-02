@@ -6,7 +6,11 @@
 -- solo la marca manual.
 -- Reemplaza los archivos JSON de DATA_DIR (Render) por tablas relacionales.
 -- Correr una vez en Supabase → SQL Editor. Es idempotente (if not exists).
--- Después correr sql/portal_karri_ajustes_v2.sql (toma de turno atómica).
+-- Después correr sql/portal_karri_ajustes_v2.sql (toma de turno atómica) y
+-- sql/portal_karri_schemas_v3.sql (mueve las tablas a un schema por módulo:
+-- turnos, altas, tarifarios, campanas, lms, admin).
+-- OJO: en una base que ya tiene v3 aplicado NO volver a correr este archivo:
+-- crearía de nuevo tablas vacías en public.
 --
 -- Convive con las tablas que YA existen de Estado de Pago
 -- (sql/estado_pago_cenco.sql y sql/estado_pago_falabella.sql):
