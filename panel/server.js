@@ -10,6 +10,7 @@ const fs         = require('fs');
 const crypto     = require('crypto');
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const pino = require('pino');
+const seg  = require('../src/seguridad');
 
 const ENV_PATH = path.join(__dirname, '..', '.env');
 
@@ -102,16 +103,27 @@ async function obtenerContactos() {
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 const PANEL_USER = process.env.PANEL_USER     || 'admin';
-const PANEL_PASS = process.env.PANEL_PASSWORD || 'changeme';
+// Sin PANEL_PASSWORD no hay usuario de respaldo (antes caía en 'changeme').
+const PANEL_PASS = process.env.PANEL_PASSWORD || null;
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000;   // 8 horas
+const COOKIE_SECURE  = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+// 5 intentos fallidos por IP+usuario → 15 minutos bloqueado.
+const limiteLogin = seg.crearLimitador({ max: 5, ventanaMs: 15 * 60e3, bloqueoMs: 15 * 60e3 });
 const USERS_PATH = path.join(DATA_DIR, 'users.json');
 
-function hashPwd(p) { return crypto.createHash('sha256').update(p).digest('hex'); }
+const hashPwd = seg.hashPassword;   // scrypt + sal (ver src/seguridad.js)
 
 // Sesiones del panel — persistidas en disco para sobrevivir reinicios
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+// Clave del Map = SHA-256 del token (el token real solo vive en la cookie).
 function loadSessions() {
-  try { return new Map(Object.entries(JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')))); }
-  catch { return new Map(); }
+  try {
+    const ahora = Date.now();
+    const m = new Map();
+    for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'))))
+      if (v && v.tokenHashed && ahora - (v.createdAt || 0) < SESSION_TTL_MS) m.set(k, v);
+    return m;
+  } catch { return new Map(); }
 }
 function saveSessions(map) {
   try {
@@ -135,10 +147,6 @@ function writeUsers(users) {
   fs.writeFileSync(USERS_PATH, JSON.stringify({ users }, null, 2), 'utf8');
 }
 
-function migrateLegacyPwd(pwd) {
-  // Si no es un hash SHA-256 (64 hex), es plaintext legado — hashearlo
-  return /^[a-f0-9]{64}$/.test(pwd) ? pwd : hashPwd(pwd);
-}
 
 // Módulo "Finanzas" (Devoluciones + Conciliaciones) DESHABILITADO.
 // Para reactivarlo: volver a agregar 'finanzas' acá, restaurar su entrada en
@@ -147,18 +155,18 @@ function migrateLegacyPwd(pwd) {
 const ALL_SECTIONS = ['onboarding', 'operaciones', 'kpis', 'capacitacion', 'turnos', 'agenda', 'perfiles'];
 
 function loginUser(username, password) {
+  if (typeof username !== 'string' || typeof password !== 'string') return null;
   const users = readUsers();
-  const hashed = hashPwd(password);
-  const u = users.find(x => x.username === username && migrateLegacyPwd(x.password) === hashed);
-  if (u) {
-    // Migrar contraseña legacy a hash si es necesario
-    if (!/^[a-f0-9]{64}$/.test(u.password)) {
-      u.password = hashed;
+  const u = users.find(x => x.username === username);
+  if (u && seg.verifyPassword(u.password, password)) {
+    // Contraseñas antiguas (SHA-256 sin sal o texto plano) pasan a scrypt al entrar.
+    if (seg.needsRehash(u.password)) {
+      u.password = hashPwd(password);
       writeUsers(users);
     }
     return { id: u.id, username: u.username, name: u.name, role: u.role, sections: u.sections || [] };
   }
-  if (username === PANEL_USER && password === PANEL_PASS)
+  if (PANEL_PASS && seg.iguales(username, PANEL_USER) && seg.iguales(password, PANEL_PASS))
     return { id: '0', username: PANEL_USER, name: 'Admin', role: 'admin', sections: [] };
   return null;
 }
@@ -172,7 +180,18 @@ function parseCookies(req) {
   return cookies;
 }
 
-function getSession(req) { return sessions.get(parseCookies(req).token); }
+function sesionPorToken(token) {
+  if (!token) return undefined;
+  const k = seg.hashToken(token);
+  const s = sessions.get(k);
+  if (!s) return undefined;
+  if (Date.now() - (s.createdAt || 0) >= SESSION_TTL_MS) {   // vencida: 8 h
+    sessions.delete(k); saveSessions(sessions);
+    return undefined;
+  }
+  return s;
+}
+function getSession(req) { return sesionPorToken(parseCookies(req).token); }
 
 function requireAuth(req, res, next) {
   if (getSession(req)) return next();
@@ -200,6 +219,16 @@ app.set('io', io);
 // pesan 50-75 KB y viajaban sin comprimir; con gzip bajan ~80%, así que la web
 // carga mucho más rápido para todos, en cualquier sección. Debe ir antes de las
 // rutas y de express.static para alcanzar todo.
+app.disable('x-powered-by');
+app.set('trust proxy', 1);   // Render termina HTTPS en su proxy: req.ip / req.secure reales
+// Cabeceras de seguridad. /turnos y /lms (páginas públicas para Karriers) se
+// pueden seguir incrustando desde otros sitios; el resto del panel no.
+app.use((req, res, next) => {
+  seg.cabecerasSeguridad(req, res, () => {
+    if (/^\/(turnos|lms)(\/|$)/.test(req.path)) res.removeHeader('X-Frame-Options');
+    next();
+  });
+});
 app.use(compression());
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
@@ -271,18 +300,33 @@ app.get('/lms', (req, res) => {
 });
 
 // Auth del admin del LMS — token determinístico derivado del password (sobrevive reinicios)
-const LMS_AP = process.env.LMS_AP || 'karri2026';
-const lmsAdminToken = crypto.createHash('sha256').update('lms_admin:' + LMS_AP).digest('hex');
+// Sin LMS_AP definido, el acceso con contraseña queda desactivado (antes había
+// una contraseña por defecto escrita en este repo público). Quien tenga sesión
+// del panel sigue entrando igual. Cada login genera un token aleatorio de 8 h.
+const LMS_AP = process.env.LMS_AP || null;
+const lmsTokens = new Map();   // sha256(token) → vence (ms)
 app.post('/api/lms/admin-login', (req, res) => {
-  if (req.body?.password !== LMS_AP) return res.json({ ok: false, error: 'Contraseña incorrecta' });
-  // Cookie válida 8h; el token es siempre el mismo para este password
-  res.setHeader('Set-Cookie', `lms_admin=${lmsAdminToken}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${8*3600}`);
+  const clave = 'lms|' + req.ip;
+  if (limiteLogin.bloqueado(clave))
+    return res.status(429).json({ ok: false, error: 'Demasiados intentos. Espera 15 minutos.' });
+  if (!LMS_AP || typeof req.body?.password !== 'string' || !seg.iguales(req.body.password, LMS_AP)) {
+    limiteLogin.fallo(clave);
+    return res.json({ ok: false, error: 'Contraseña incorrecta' });
+  }
+  limiteLogin.exito(clave);
+  const token = crypto.randomBytes(32).toString('hex');
+  const ahora = Date.now();
+  for (const [k, vence] of lmsTokens) if (vence < ahora) lmsTokens.delete(k);
+  lmsTokens.set(seg.hashToken(token), ahora + 8 * 3600e3);
+  res.setHeader('Set-Cookie', `lms_admin=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${8*3600}${COOKIE_SECURE}`);
   res.json({ ok: true });
 });
 function requireLmsAdmin(req, res, next) {
   if (getSession(req)) return next();
   // Usar parseCookies (no req.cookies — no hay cookie-parser instalado)
-  if (parseCookies(req).lms_admin === lmsAdminToken) return next();
+  const t = parseCookies(req).lms_admin;
+  const vence = t && lmsTokens.get(seg.hashToken(t));
+  if (vence && vence > Date.now()) return next();
   res.status(401).json({ ok: false, error: 'No autorizado' });
 }
 
@@ -419,22 +463,26 @@ const PAGE_SECTION = {
 
 app.post('/login', (req, res) => {
   const { user, password } = req.body;
+  const clave = req.ip + '|' + String(user || '').toLowerCase();
+  if (limiteLogin.bloqueado(clave)) return res.redirect('/login?error=bloqueado');
   const session = loginUser(user, password);
   if (session) {
+    limiteLogin.exito(clave);
     const token = crypto.randomBytes(32).toString('hex');
-    sessions.set(token, session);
+    sessions.set(seg.hashToken(token), { ...session, createdAt: Date.now(), tokenHashed: true });
     saveSessions(sessions);
-    res.setHeader('Set-Cookie', `token=${token}; HttpOnly; Path=/; SameSite=Strict`);
+    res.setHeader('Set-Cookie', `token=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}${COOKIE_SECURE}`);
     const sections = session.role === 'admin' ? ALL_SECTIONS : (session.sections || []);
     return res.redirect(primerHome(sections));
   }
-  res.redirect('/login?error=1');
+  limiteLogin.fallo(clave);
+  res.redirect(limiteLogin.bloqueado(clave) ? '/login?error=bloqueado' : '/login?error=1');
 });
 
 app.post('/logout', (req, res) => {
   const token = parseCookies(req).token;
-  if (token) { sessions.delete(token); saveSessions(sessions); }
-  res.setHeader('Set-Cookie', 'token=; HttpOnly; Path=/; Max-Age=0');
+  if (token) { sessions.delete(seg.hashToken(token)); saveSessions(sessions); }
+  res.setHeader('Set-Cookie', `token=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0${COOKIE_SECURE}`);
   res.redirect('/login');
 });
 
@@ -514,6 +562,8 @@ app.get('/api/perfiles/usuarios', requireAuthApi, requireAdmin, (req, res) => {
 app.post('/api/perfiles/usuarios', requireAuthApi, requireAdmin, (req, res) => {
   const { name, username, password, role, sections = [] } = req.body;
   if (!name || !username || !password) return res.json({ ok: false, error: 'Faltan campos requeridos' });
+  const debil = seg.passwordDebil(password);
+  if (debil) return res.json({ ok: false, error: debil });
   if (!['admin', 'advanced', 'beginner'].includes(role)) return res.json({ ok: false, error: 'Rol inválido' });
   if (role === 'beginner' && sections.length !== 1)
     return res.json({ ok: false, error: 'Beginner debe tener exactamente 1 sección' });
@@ -534,6 +584,7 @@ app.put('/api/perfiles/usuarios/:id', requireAuthApi, requireAdmin, (req, res) =
   const idx   = users.findIndex(u => u.id === req.params.id);
   if (idx === -1) return res.json({ ok: false, error: 'Usuario no encontrado' });
   if (role && !['admin', 'advanced', 'beginner'].includes(role)) return res.json({ ok: false, error: 'Rol inválido' });
+  if (password) { const debil = seg.passwordDebil(password); if (debil) return res.json({ ok: false, error: debil }); }
   if (username && username !== users[idx].username && users.find(u => u.username === username))
     return res.json({ ok: false, error: 'El nombre de usuario ya está en uso' });
   const newRole = role || users[idx].role;
@@ -987,7 +1038,7 @@ async function enviarConProgreso(lista) {
 io.use((socket, next) => {
   const cookie = socket.handshake.headers.cookie || '';
   const token  = parseCookies({ headers: { cookie } }).token;
-  if (token && sessions.has(token)) return next();
+  if (sesionPorToken(token)) return next();
   next(new Error('No autenticado'));
 });
 

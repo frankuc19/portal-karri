@@ -96,7 +96,7 @@
       </div>
 
       <div><p class="label mb-1">Contraseña</p>
-        <input id="modal-password" type="password" class="input" placeholder="Mínimo 6 caracteres">
+        <input id="modal-password" type="password" class="input" placeholder="Mínimo 8 caracteres">
         <p id="modal-pwd-hint" class="hidden" style="font-size:10px;color:rgba(15,23,22,.4);margin-top:4px;">Deja vacío para no cambiar</p>
       </div>
 
@@ -303,7 +303,7 @@ async function guardarUsuario() {
 
   if (!name || !username) { errEl.textContent = 'Nombre y usuario son obligatorios'; errEl.classList.remove('hidden'); return; }
   if (!editingId && !password) { errEl.textContent = 'La contraseña es obligatoria para nuevos usuarios'; errEl.classList.remove('hidden'); return; }
-  if (password && password.length < 6) { errEl.textContent = 'La contraseña debe tener al menos 6 caracteres'; errEl.classList.remove('hidden'); return; }
+  if (password && password.length < 8) { errEl.textContent = 'La contraseña debe tener al menos 8 caracteres'; errEl.classList.remove('hidden'); return; }
   if (role === 'beginner' && sections.length !== 1) { errEl.textContent = 'Beginner debe tener exactamente 1 sección'; errEl.classList.remove('hidden'); return; }
   if (role === 'advanced' && sections.length < 2)  { errEl.textContent = 'Advanced debe tener al menos 2 secciones';  errEl.classList.remove('hidden'); return; }
 

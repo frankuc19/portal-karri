@@ -170,8 +170,12 @@
 
 </div>
 <script>
-  if (new URLSearchParams(location.search).get('error'))
-    document.getElementById('err').classList.add('show');
+  const _err = new URLSearchParams(location.search).get('error');
+  if (_err) {
+    const el = document.getElementById('err');
+    if (_err === 'bloqueado') el.textContent = 'Demasiados intentos fallidos. Espera 15 minutos e intenta de nuevo.';
+    el.classList.add('show');
+  }
 
   (async () => {
     const canvas = document.getElementById('logo-canvas');

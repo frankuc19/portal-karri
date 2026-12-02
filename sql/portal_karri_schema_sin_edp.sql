@@ -9,6 +9,7 @@
 -- Después correr sql/portal_karri_ajustes_v2.sql (toma de turno atómica) y
 -- sql/portal_karri_schemas_v3.sql (mueve las tablas a un schema por módulo:
 -- turnos, altas, tarifarios, campanas, lms, admin).
+-- Y al final sql/portal_karri_seguridad_v4.sql (permisos mínimos, auditoría).
 -- OJO: en una base que ya tiene v3 aplicado NO volver a correr este archivo:
 -- crearía de nuevo tablas vacías en public.
 --
