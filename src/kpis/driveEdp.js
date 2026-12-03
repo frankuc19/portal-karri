@@ -1,6 +1,7 @@
-// Acceso de Drive para traer el "Consolidado EDP" (producción). El archivo es
-// un xlsx subido a un Shared Drive, no una hoja nativa, así que se lee con la
-// Drive API (no con Sheets). La misma Service Account de las otras hojas debe
+// Acceso de Drive para traer el "Consolidado EDP" (producción). El consolidado
+// puede estar como xlsx subido o como hoja nativa de Google Sheets (desde
+// dic-2026 se publican así); ambos se leen con la Drive API (las hojas se
+// exportan a xlsx). La misma Service Account de las otras hojas debe
 // tener acceso de LECTOR al Shared Drive / archivo, y el proyecto debe tener
 // habilitada la Drive API.
 const { google } = require('googleapis');
@@ -11,6 +12,7 @@ const DEFAULT_DRIVE_ID = '0AHTyQqizJKr9Uk9PVA';
 // Prefijo de nombre de los consolidados.
 const NAME_PREFIX = 'Consolidado_EDP';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const GSHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 
 function getAuth() {
   const keyFile = path.resolve(
@@ -58,7 +60,7 @@ async function elegirArchivoEdp() {
   if (pin) {
     const res = await d.files.get({
       fileId: pin,
-      fields: 'id, name, modifiedTime, size',
+      fields: 'id, name, mimeType, modifiedTime, size',
       supportsAllDrives: true,
     });
     return res.data;
@@ -67,10 +69,12 @@ async function elegirArchivoEdp() {
 }
 
 // Lista los consolidados válidos ordenados por prioridad (el primero es el
-// principal: fecha-fin más reciente, luego rango más amplio, luego modificado).
+// principal: fecha-fin más reciente y, a igual fecha-fin, el modificado más
+// recientemente, que es la versión más corregida). El histórico anterior a su
+// inicio lo completan los otros archivos (ver planArchivosEdp).
 async function listarCandidatos(d) {
   const driveId = (process.env.EDP_DRIVE_ID || DEFAULT_DRIVE_ID).trim();
-  const q = `name contains '${NAME_PREFIX}' and mimeType = '${XLSX_MIME}' and trashed = false`;
+  const q = `name contains '${NAME_PREFIX}' and (mimeType = '${XLSX_MIME}' or mimeType = '${GSHEET_MIME}') and trashed = false`;
   const res = await d.files.list({
     q,
     corpora: 'drive',
@@ -79,19 +83,19 @@ async function listarCandidatos(d) {
     supportsAllDrives: true,
     orderBy: 'modifiedTime desc',
     pageSize: 100,
-    fields: 'files(id, name, modifiedTime, size)',
+    fields: 'files(id, name, mimeType, modifiedTime, size)',
   });
 
   const candidatos = (res.data.files || []).filter(f => !esVariante(f.name));
   if (!candidatos.length) {
-    throw new Error(`No se encontró ningún archivo "${NAME_PREFIX}_*.xlsx" en el Shared Drive (${driveId}). Verifica que la Service Account tenga acceso.`);
+    throw new Error(`No se encontró ningún archivo "${NAME_PREFIX}_*" (xlsx u hoja de Google) en el Shared Drive (${driveId}). Verifica que la Service Account tenga acceso.`);
   }
   candidatos.sort((a, b) => {
     const fa = fechaFinDeNombre(a.name), fb = fechaFinDeNombre(b.name);
     if (fa !== fb) return fb.localeCompare(fa);                // 1) fecha-fin más reciente
-    const ia = fechaInicioDeNombre(a.name), ib = fechaInicioDeNombre(b.name);
-    if (ia !== ib) return ia.localeCompare(ib);               // 2) rango más amplio (inicio más antiguo)
-    return String(b.modifiedTime).localeCompare(String(a.modifiedTime)); // 3) modificado más reciente
+    const ma = String(a.modifiedTime), mb = String(b.modifiedTime);
+    if (ma !== mb) return mb.localeCompare(ma);               // 2) modificado más reciente
+    return fechaInicioDeNombre(a.name).localeCompare(fechaInicioDeNombre(b.name)); // 3) rango más amplio
   });
   return candidatos;
 }
@@ -115,19 +119,35 @@ async function planArchivosEdp() {
   const plan = [{ archivo: candidatos[0], antesDe: null }];
   let corte = fechaInicioDeNombre(candidatos[0].name);
   while (corte && plan.length < MAX_ARCHIVOS) {
-    // De los que empiezan antes del corte, el que parte más atrás; a igual
-    // inicio, el de fecha-fin más reciente (versión más corregida).
+    // De los que empiezan antes del corte y llegan hasta él (sin dejar hueco),
+    // el que parte más cerca del corte: así se encadenan las versiones más
+    // corregidas (p. ej. 11-01 → 10-01 → 07-01). A igual inicio, el de
+    // fecha-fin más reciente y luego el modificado más reciente. Si ninguno
+    // llega al corte, el que parte más atrás (comportamiento anterior).
     const previos = candidatos
       .filter(f => !plan.some(p => p.archivo.id === f.id))
-      .filter(f => { const i = fechaInicioDeNombre(f.name); return i && i < corte; })
-      .sort((a, b) => fechaInicioDeNombre(a.name).localeCompare(fechaInicioDeNombre(b.name))
-        || fechaFinDeNombre(b.name).localeCompare(fechaFinDeNombre(a.name))
-        || String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+      .filter(f => { const i = fechaInicioDeNombre(f.name); return i && i < corte; });
+    const empalman = previos.filter(f => fechaFinDeNombre(f.name) >= diaAnterior(corte));
+    const orden = (a, b) => fechaFinDeNombre(b.name).localeCompare(fechaFinDeNombre(a.name))
+      || String(b.modifiedTime).localeCompare(String(a.modifiedTime));
+    if (empalman.length) {
+      empalman.sort((a, b) => fechaInicioDeNombre(b.name).localeCompare(fechaInicioDeNombre(a.name)) || orden(a, b));
+      previos.splice(0, previos.length, ...empalman);
+    } else {
+      previos.sort((a, b) => fechaInicioDeNombre(a.name).localeCompare(fechaInicioDeNombre(b.name)) || orden(a, b));
+    }
     if (!previos.length) break;
     plan.push({ archivo: previos[0], antesDe: corte });
     corte = fechaInicioDeNombre(previos[0].name);
   }
   return plan;
+}
+
+// 'YYYY-MM-DD' del día anterior.
+function diaAnterior(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 function errorDrive(e) {
@@ -136,11 +156,12 @@ function errorDrive(e) {
   return e;
 }
 
+// Descarga el archivo como xlsx (Buffer). Las hojas de Google se exportan.
 async function descargarArchivo(archivo) {
-  const res = await drive().files.get(
-    { fileId: archivo.id, alt: 'media', supportsAllDrives: true },
-    { responseType: 'arraybuffer' },
-  );
+  const d = drive();
+  const res = archivo.mimeType === GSHEET_MIME
+    ? await d.files.export({ fileId: archivo.id, mimeType: XLSX_MIME }, { responseType: 'arraybuffer' })
+    : await d.files.get({ fileId: archivo.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
   return Buffer.from(res.data);
 }
 
@@ -155,12 +176,7 @@ async function descargarEdp() {
     throw e;
   }
 
-  const d = drive();
-  const res = await d.files.get(
-    { fileId: archivo.id, alt: 'media', supportsAllDrives: true },
-    { responseType: 'arraybuffer' },
-  );
-  return { archivo, buffer: Buffer.from(res.data) };
+  return { archivo, buffer: await descargarArchivo(archivo) };
 }
 
 async function planEdp() {
