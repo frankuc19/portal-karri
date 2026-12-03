@@ -701,6 +701,7 @@ adminRouter.get('/bitacora/export', async (req, res) => {
       Tienda: o.storeName,
       Karrier: o.karrierName,
       RUT: o.karrierRut,
+      Rol: o.role || '—',
       Asistencia: o.asistio === null || o.asistio === undefined ? 'Sin marcar' : (o.asistio ? 'Sí' : 'No'),
       Hora: o.hora || '—',
       Observación: o.texto,
@@ -711,7 +712,7 @@ adminRouter.get('/bitacora/export', async (req, res) => {
     name: 'Bitácora',
     rows: filas,
     cols: [
-      { wch: 12 }, { wch: 8 }, { wch: 18 }, { wch: 20 }, { wch: 13 },
+      { wch: 12 }, { wch: 8 }, { wch: 18 }, { wch: 20 }, { wch: 13 }, { wch: 9 },
       { wch: 11 }, { wch: 8 }, { wch: 40 }, { wch: 18 },
     ],
   }]);

@@ -1018,6 +1018,7 @@ function listBitacora({ storeId, dateFrom, dateTo } = {}) {
         assignmentId: a.id,
         karrierName: a.karrierName,
         karrierRut: a.karrierRut,
+        role: a.role || null,
         storeName: tienda?.name || '—',
         date: slot.date,
         shiftType: slot.shiftType,
