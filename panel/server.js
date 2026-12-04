@@ -1174,4 +1174,6 @@ server.listen(PORT, () => {
   scheduleCleanup();
   scheduleAltasSync();
   produccionStore.scheduleRefresh();
+  // Turnos → Supabase (espejo; el portal sigue usando sus archivos)
+  require('../src/turnos/espejoSupabase').iniciar(require('../src/turnos/turnosStore'));
 });

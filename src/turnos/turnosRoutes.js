@@ -690,6 +690,18 @@ adminRouter.post('/observaciones', (req, res) => {
   }
 });
 
+// Validación del espejo en Supabase: registros en el portal vs en Supabase.
+// ?forzar=1 corre una copia completa antes de comparar.
+adminRouter.get('/supabase/estado', async (req, res) => {
+  const espejo = require('./espejoSupabase');
+  try {
+    if (req.query.forzar) await espejo.sincronizar();
+    res.json({ ok: true, ...(await espejo.comparar()) });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 adminRouter.get('/bitacora/export', async (req, res) => {
   const { storeId, dateFrom, dateTo } = req.query;
   const tienda = storeId ? store.getTiendaById(storeId) : null;

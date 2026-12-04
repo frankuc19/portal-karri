@@ -2,6 +2,7 @@ const fs     = require('fs');
 const path   = require('path');
 const crypto = require('crypto');
 const altasStore = require('../onboarding/altasStore');
+const espejo = require('./espejoSupabase');   // copia cada cambio a Supabase
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '../../data');
 
@@ -216,6 +217,7 @@ function writeJson(file, data) {
   ensureDir();
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
   _jsonCache.set(file, data);
+  espejo.cambio(file);
 }
 
 // ─── Tiendas ──────────────────────────────────────────────────────────────────
