@@ -89,6 +89,14 @@ function readTpls() {
 function writeTpls(list) { ensureDir(); fs.writeFileSync(TPL_FILE, JSON.stringify(list, null, 2)); }
 function getTemplates() { return readTpls(); }
 function saveTemplate(tpl) { const l = readTpls(); l.unshift(tpl); writeTpls(l); }
+function updateTemplate(id, cambios) {
+  const l = readTpls();
+  const i = l.findIndex(t => t.id === id);
+  if (i < 0) return null;
+  l[i] = { ...l[i], ...cambios, id };
+  writeTpls(l);
+  return l[i];
+}
 function deleteTemplate(id) { writeTpls(readTpls().filter(t => t.id !== id)); }
 function getTemplateById(id) { return readTpls().find(t => t.id === id) || null; }
 
@@ -106,6 +114,6 @@ function writeUsers(users) {
 module.exports = {
   getCampaigns, getCampaignById, saveCampaign, trackEmailEvent,
   findCampaignByEmail, getOverallStats,
-  getTemplates, saveTemplate, deleteTemplate, getTemplateById,
+  getTemplates, saveTemplate, updateTemplate, deleteTemplate, getTemplateById,
   readUsers, writeUsers,
 };

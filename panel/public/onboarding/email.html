@@ -5,27 +5,104 @@
 <script src="/theme-init.js"></script>
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
-<title>Karri — Email masivo</title>
+<title>Karri — Comunicados por email</title>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 <style>
+  .mini { font-size:11.5px; color:var(--text-muted); }
+  .fieldlabel { font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.03em; margin-bottom:4px; display:block; }
+  .fieldhelp { font-size:11.5px; color:var(--text-faint); margin-top:4px; }
+  .h-sec { font-size:14px; font-weight:700; }
+
+  /* Pestañas principales */
+  .main-tabs { display:inline-flex; gap:4px; background:var(--bg-600); border-radius:10px; padding:3px; }
+  .main-tab { border:none; background:none; cursor:pointer; padding:7px 16px; border-radius:8px; font-size:13px; font-weight:600; color:var(--text-muted); display:inline-flex; align-items:center; gap:6px; }
+  .main-tab.active { background:var(--bg-800); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  .count-pill { font-size:10.5px; font-weight:700; background:rgba(var(--electric-tint),.14); color:var(--electric-text); border-radius:99px; padding:0 7px; }
+
+  /* Pasos */
+  .stepper { display:flex; align-items:center; gap:0; margin-bottom:18px; }
+  .stp { display:flex; align-items:center; gap:10px; background:none; border:none; cursor:pointer; padding:0; text-align:left; color:var(--text); }
+  .stp:disabled { cursor:default; }
+  .stp-num { width:30px; height:30px; border-radius:99px; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; border:2px solid var(--border); color:var(--text-muted); background:var(--bg-800); flex-shrink:0; }
+  .stp.current .stp-num { border-color:var(--electric-text); color:var(--electric-text); }
+  .stp.done .stp-num { background:var(--electric); border-color:var(--electric); color:#080b0a; }
+  .stp-t { font-size:13px; font-weight:600; }
+  .stp-s { font-size:11px; color:var(--text-muted); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stp:not(.current):not(.done) .stp-t { color:var(--text-muted); }
+  .stp-line { flex:1; height:2px; background:var(--border); margin:0 14px; min-width:24px; }
+  .stp-line.done { background:var(--electric); }
+
+  /* Tarjetas de comunicados */
+  .tpl-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:14px; }
+  .tpl-card { border:1px solid var(--border); border-radius:12px; background:var(--bg-800); overflow:hidden; display:flex; flex-direction:column; transition:border-color .15s, box-shadow .15s; }
+  .tpl-card:hover { border-color:rgba(var(--electric-tint),.4); }
+  .tpl-card.sel { border-color:var(--electric-text); box-shadow:0 0 0 2px rgba(var(--electric-tint),.25); }
+  .thumb { position:relative; height:170px; overflow:hidden; background:#f4f5f4; border-bottom:1px solid var(--border); cursor:pointer; }
+  .thumb iframe { position:absolute; top:0; left:0; width:640px; height:520px; border:0; transform:scale(.4); transform-origin:0 0; pointer-events:none; background:#fff; }
+  .thumb .sel-check { position:absolute; top:8px; right:8px; width:26px; height:26px; border-radius:99px; background:var(--electric); color:#080b0a; display:none; align-items:center; justify-content:center; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+  .tpl-card.sel .sel-check { display:flex; }
+  .tpl-body { padding:11px 13px 12px; display:flex; flex-direction:column; gap:4px; flex:1; }
+  .tpl-name { font-size:13.5px; font-weight:600; line-height:1.3; }
+  .tpl-subj { font-size:12px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tpl-actions { display:flex; gap:6px; align-items:center; margin-top:8px; }
+  .icon-btn { width:30px; height:30px; border-radius:8px; border:1px solid var(--border); background:var(--bg-600); color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+  .icon-btn:hover { color:var(--text); background:var(--bg-400); }
+  .icon-btn.danger:hover { color:#dc2626; border-color:rgba(220,38,38,.3); }
+  .new-card { border:2px dashed var(--border); border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-height:250px; cursor:pointer; color:var(--text-muted); background:none; padding:16px; text-align:center; }
+  .new-card:hover { border-color:rgba(var(--electric-tint),.5); color:var(--electric-text); }
+  .var-chip { display:inline-block; font-family:'JetBrains Mono',monospace; font-size:10.5px; background:rgba(var(--electric-tint),.12); color:var(--electric-text); border-radius:6px; padding:1px 6px; margin:2px 3px 0 0; }
+  .var-chip.btn { cursor:pointer; border:none; }
+  .var-chip.warn { background:rgba(180,83,9,.12); color:#b45309; }
+
+  /* Editor */
   .ed-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
-  .ed-tabs { display:inline-flex; gap:4px; background:var(--bg-600); border-radius:9px; padding:3px; }
-  .ed-tab { border:none; background:none; cursor:pointer; padding:6px 14px; border-radius:7px; font-size:12.5px; font-weight:600; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px; }
-  .ed-tab.active { background:var(--bg-800); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.12); }
-  .ed-toolbar { display:flex; align-items:center; gap:3px; flex-wrap:wrap; padding:7px 10px; border-bottom:1px solid var(--border); background:var(--bg-900); }
-  .tbtn { width:30px; height:30px; border:1px solid transparent; background:none; border-radius:7px; cursor:pointer; color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center; }
+  .seg { display:inline-flex; gap:3px; background:var(--bg-600); border-radius:9px; padding:3px; }
+  .seg button { border:none; background:none; cursor:pointer; padding:6px 12px; border-radius:7px; font-size:12.5px; font-weight:600; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px; }
+  .seg button.active { background:var(--bg-800); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  .ed-toolbar { display:flex; align-items:center; gap:3px; flex-wrap:wrap; padding:6px 10px; border-bottom:1px solid var(--border); background:var(--bg-900); }
+  .tbtn { width:30px; height:30px; border:1px solid transparent; background:none; border-radius:7px; cursor:pointer; color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center; position:relative; }
   .tbtn:hover { background:var(--bg-600); color:var(--text); }
   .tsep { width:1px; height:18px; background:var(--border); margin:0 4px; }
-  .ed-body { position:relative; flex:1; min-height:360px; }
-  .ed-visual { position:absolute; inset:0; overflow:auto; padding:22px; background:#ffffff; color:#1a1a1a; outline:none; }
+  .ed-body { position:relative; height:560px; background:#eef0ef; }
+  .ed-frame { position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; }
   .ed-code { position:absolute; inset:0; width:100%; height:100%; border:none; outline:none; resize:none; padding:16px; font-family:'JetBrains Mono',monospace; font-size:12.5px; line-height:1.6; tab-size:2; white-space:pre; background:var(--bg-800); color:var(--text); box-sizing:border-box; overflow:auto; }
-  .ed-preview { position:absolute; inset:0; width:100%; height:100%; border:none; background:#ffffff; }
-  .ed-foot { padding:7px 12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
-  .var-chip { display:inline-block; font-family:'JetBrains Mono',monospace; font-size:11px; background:rgba(var(--electric-tint),.12); color:var(--electric-text); border-radius:6px; padding:1px 7px; margin:2px 3px 0 0; cursor:pointer; }
-  .mini { font-size:11px; color:var(--text-muted); }
-  .fieldlabel { font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.03em; margin-bottom:4px; display:block; }
+  .prev-wrap { position:absolute; inset:0; overflow:auto; display:flex; justify-content:center; padding:16px; }
+  .prev-wrap iframe { border:1px solid var(--border); background:#fff; border-radius:8px; height:100%; min-height:520px; width:100%; max-width:100%; transition:width .2s; }
+  .prev-wrap.movil iframe { width:375px; }
+  .ed-drop { position:absolute; inset:0; display:none; align-items:center; justify-content:center; flex-direction:column; gap:8px; background:rgba(var(--electric-tint),.10); border:2px dashed var(--electric-text); color:var(--electric-text); font-weight:600; z-index:5; }
+  .ed-body.drag .ed-drop { display:flex; }
+
+  .check { display:flex; gap:8px; align-items:flex-start; font-size:12.5px; padding:6px 0; }
+  .check > i, .check > svg { flex-shrink:0; margin-top:1px; }
+  .ok-c { color:var(--electric-text); } .warn-c { color:#b45309; } .err-c { color:#dc2626; } .info-c { color:#2563eb; }
+
+  /* Destinatarios */
+  .stat { border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--bg-800); }
+  .stat b { display:block; font-size:20px; line-height:1.2; }
+  .stat span { font-size:11.5px; color:var(--text-muted); }
+  .tbl-wrap { overflow:auto; max-height:300px; border:1px solid var(--border); border-radius:10px; }
+  .tbl { width:100%; border-collapse:collapse; font-size:12px; }
+  .tbl th { position:sticky; top:0; background:var(--bg-600); text-align:left; padding:7px 10px; font-weight:600; white-space:nowrap; }
+  .tbl td { padding:6px 10px; border-top:1px solid var(--border); white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
+
+  .notice { border-radius:10px; padding:10px 12px; font-size:12.5px; display:flex; gap:8px; align-items:flex-start; }
+  .notice.warn { background:rgba(180,83,9,.08); border:1px solid rgba(180,83,9,.25); color:#92400e; }
+  .notice.info { background:rgba(37,99,235,.07); border:1px solid rgba(37,99,235,.2); color:var(--text); }
+  .notice.ok { background:rgba(var(--electric-tint),.08); border:1px solid rgba(var(--electric-tint),.25); color:var(--text); }
+  .notice.err { background:rgba(220,38,38,.07); border:1px solid rgba(220,38,38,.25); color:#b91c1c; }
+  .notice > i, .notice > svg { flex-shrink:0; margin-top:1px; }
+
+  .nav-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:18px; padding-top:14px; border-top:1px solid var(--border); }
+
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; z-index:1000; padding:20px; }
+  .modal { background:var(--bg-800); border:1px solid var(--border); border-radius:14px; width:100%; max-width:440px; }
+  .modal-header { display:flex; align-items:center; justify-content:space-between; padding:16px 20px 12px; border-bottom:1px solid var(--border); }
+  .modal-body { padding:18px 20px; display:flex; flex-direction:column; gap:10px; font-size:13px; }
+  .modal-footer { display:flex; justify-content:flex-end; gap:8px; padding:12px 20px; border-top:1px solid var(--border); }
+
+  .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#0f1716; color:#fff; padding:10px 16px; border-radius:10px; font-size:13px; z-index:2000; box-shadow:0 6px 20px rgba(0,0,0,.25); display:flex; gap:8px; align-items:center; }
 </style>
 <link rel="stylesheet" href="/assets/tailwind.css"></head>
 <body>
@@ -33,131 +110,324 @@
   <aside id="sidebar" class="sidebar"></aside>
 
   <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
-    <header style="background:var(--bg-800);border-bottom:1px solid var(--border);" class="h-14 flex items-center justify-between px-5 flex-shrink-0">
+    <header style="background:var(--bg-800);border-bottom:1px solid var(--border);" class="h-14 flex items-center justify-between px-5 flex-shrink-0 gap-3">
       <div class="flex items-center gap-3">
         <span style="color:var(--electric-text);"><i data-lucide="mail" class="w-4 h-4"></i></span>
-        <h1 style="font-size:15px;font-weight:600;">Email masivo</h1>
+        <h1 style="font-size:15px;font-weight:600;">Comunicados por email</h1>
       </div>
-      <div class="flex items-center gap-2">
-        <select id="tplSelect" class="input" style="width:auto;max-width:200px;padding:7px 10px;" onchange="usarPlantilla(this.value)">
-          <option value="">Plantillas…</option>
-        </select>
-        <button class="btn-secondary" onclick="guardarPlantilla()"><i data-lucide="save" class="w-3.5 h-3.5"></i> Guardar plantilla</button>
+      <div class="main-tabs">
+        <button class="main-tab active" data-v="enviar" onclick="irVista('enviar')"><i data-lucide="send" style="width:14px;height:14px;"></i> Enviar comunicado</button>
+        <button class="main-tab" data-v="biblioteca" onclick="irVista('biblioteca')"><i data-lucide="layout-template" style="width:14px;height:14px;"></i> Mis comunicados <span class="count-pill" id="tpl-count">0</span></button>
       </div>
     </header>
 
-    <div class="flex-1 overflow-y-auto p-5">
-      <div class="grid lg:grid-cols-3 gap-5 items-start">
+    <div class="flex-1 overflow-y-auto p-5" id="scroller">
 
-        <!-- ───── Editor del correo (ancho) ───── -->
-        <div class="lg:col-span-2 card" style="padding:0;display:flex;flex-direction:column;min-height:580px;overflow:hidden;">
-          <div class="ed-head">
-            <div class="ed-tabs">
-              <button class="ed-tab active" data-m="visual" onclick="setMode('visual')"><i data-lucide="type" style="width:14px;height:14px;"></i> Visual</button>
-              <button class="ed-tab" data-m="code" onclick="setMode('code')"><i data-lucide="code-2" style="width:14px;height:14px;"></i> HTML</button>
-              <button class="ed-tab" data-m="preview" onclick="setMode('preview')"><i data-lucide="eye" style="width:14px;height:14px;"></i> Vista previa</button>
-            </div>
-            <select id="varSelect" class="input" style="width:auto;padding:6px 10px;font-size:12px;" onchange="insertVar(this.value); this.value='';">
-              <option value="">Insertar variable…</option>
-            </select>
-          </div>
+      <!-- ═════════════ VISTA: ENVIAR ═════════════ -->
+      <section id="v-enviar">
+        <div class="card" style="padding:18px 20px;">
+          <div class="stepper" id="stepper"></div>
 
-          <!-- Barra de formato (modo visual) -->
-          <div class="ed-toolbar" id="vToolbar">
-            <button class="tbtn" title="Negrita" onmousedown="cmd(event,'bold')"><i data-lucide="bold" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Cursiva" onmousedown="cmd(event,'italic')"><i data-lucide="italic" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Subrayado" onmousedown="cmd(event,'underline')"><i data-lucide="underline" style="width:15px;height:15px;"></i></button>
-            <span class="tsep"></span>
-            <button class="tbtn" title="Título" onmousedown="bloque(event,'H2')"><i data-lucide="heading" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Texto normal" onmousedown="bloque(event,'P')"><i data-lucide="pilcrow" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Lista con viñetas" onmousedown="cmd(event,'insertUnorderedList')"><i data-lucide="list" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Lista numerada" onmousedown="cmd(event,'insertOrderedList')"><i data-lucide="list-ordered" style="width:15px;height:15px;"></i></button>
-            <span class="tsep"></span>
-            <button class="tbtn" title="Alinear izquierda" onmousedown="cmd(event,'justifyLeft')"><i data-lucide="align-left" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Centrar" onmousedown="cmd(event,'justifyCenter')"><i data-lucide="align-center" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Alinear derecha" onmousedown="cmd(event,'justifyRight')"><i data-lucide="align-right" style="width:15px;height:15px;"></i></button>
-            <span class="tsep"></span>
-            <button class="tbtn" title="Enlace" onmousedown="enlace(event)"><i data-lucide="link" style="width:15px;height:15px;"></i></button>
-            <button class="tbtn" title="Imagen (URL)" onmousedown="imagen(event)"><i data-lucide="image" style="width:15px;height:15px;"></i></button>
-            <label class="tbtn" title="Color de texto" style="position:relative;">
-              <i data-lucide="palette" style="width:15px;height:15px;"></i>
-              <input type="color" style="position:absolute;inset:0;opacity:0;cursor:pointer;" onchange="color(event, this.value)">
-            </label>
-            <button class="tbtn" title="Quitar formato" onmousedown="cmd(event,'removeFormat')"><i data-lucide="eraser" style="width:15px;height:15px;"></i></button>
-          </div>
-
-          <div class="ed-body">
-            <div id="edVisual" class="ed-visual" contenteditable="true" oninput="onVisualInput()"></div>
-            <textarea id="edCode" class="ed-code" style="display:none;" spellcheck="false" oninput="onCodeInput()"></textarea>
-            <iframe id="edPreview" class="ed-preview" style="display:none;"></iframe>
-          </div>
-
-          <div class="ed-foot">
-            <span class="mini" id="edHint">El modo <b>Visual</b> es para escribir sin saber HTML. Usa <b>HTML</b> para pegar/editar código, y <b>Vista previa</b> para ver el correo final.</span>
-          </div>
-        </div>
-
-        <!-- ───── Configuración / Contactos / Enviar ───── -->
-        <div class="space-y-4">
-
-          <div class="card">
-            <p style="font-size:13px;font-weight:600;margin-bottom:8px;">1 · Contactos</p>
-            <div id="drop-contacts" class="drop-zone" onclick="document.getElementById('inp-contacts').click()" ondragover="ev(event,'over')" ondragleave="ev(event,'leave')" ondrop="ev(event,'drop')" style="padding:18px;">
-              <i data-lucide="upload" style="width:26px;height:26px;color:var(--electric-text);opacity:.5;margin:0 auto 8px;display:block;"></i>
-              <p style="font-size:12.5px;">Arrastra tu Excel/CSV o haz clic</p>
-              <p class="mini" style="margin-top:2px;">Columnas: nombre, correo y variables {{…}}</p>
-            </div>
-            <input id="inp-contacts" type="file" accept=".xlsx,.csv,.xls" class="hidden" onchange="handleContacts(this.files[0])">
-            <div id="contacts-info" class="hidden" style="margin-top:10px;padding:10px;border-radius:9px;background:rgba(var(--electric-tint),.08);border:1px solid rgba(var(--electric-tint),.25);">
-              <p id="contacts-name" style="font-size:12.5px;font-weight:600;color:var(--electric-text);"></p>
-              <p id="contacts-count" class="mini" style="margin-top:2px;"></p>
-              <div id="contacts-vars" style="margin-top:6px;"></div>
-            </div>
-          </div>
-
-          <div class="card space-y-3">
-            <p style="font-size:13px;font-weight:600;">2 · Campaña</p>
-            <div><span class="fieldlabel">Nombre de la campaña</span><input id="cfg-name" type="text" class="input" placeholder="Ej: Bienvenida Q2 2026"></div>
-            <div><span class="fieldlabel">Asunto del correo</span><input id="cfg-subject" type="text" class="input" placeholder="¡Bienvenido a Karri!"></div>
-            <div class="grid grid-cols-2 gap-2">
-              <div><span class="fieldlabel">Remitente</span><input id="cfg-fromName" type="text" class="input" value="Karri Onboarding"></div>
-              <div><span class="fieldlabel">Email</span><input id="cfg-fromEmail" type="email" class="input" value="karrionboarding@karri.cl"></div>
-            </div>
-            <input id="cfg-webhook" type="hidden" value="https://primary-2qjg-production.up.railway.app/webhook/73fdfddd-1edb-415d-9f44-fd67bc19d405">
-          </div>
-
-          <div class="card">
-            <p style="font-size:13px;font-weight:600;margin-bottom:8px;">3 · Enviar</p>
-            <div id="send-progress" class="hidden" style="margin-bottom:10px;">
-              <p id="send-status" class="mini" style="margin-bottom:6px;"></p>
-              <div style="height:5px;background:var(--bg-600);border-radius:99px;overflow:hidden;">
-                <div id="send-bar" style="height:100%;background:var(--electric-text);width:0%;transition:width .3s;"></div>
+          <!-- Paso 1: comunicado -->
+          <div id="paso-1">
+            <div class="flex items-start justify-between gap-3 flex-wrap" style="margin-bottom:12px;">
+              <div>
+                <p class="h-sec">¿Qué comunicado quieres enviar?</p>
+                <p class="mini">Elige uno de tus comunicados guardados. Para crear uno nuevo o subir un HTML, usa los botones de la derecha.</p>
+              </div>
+              <div class="flex gap-2">
+                <button class="btn-secondary" onclick="pedirArchivoHtml('enviar')"><i data-lucide="upload" class="w-3.5 h-3.5"></i> Subir HTML</button>
+                <button class="btn-secondary" onclick="abrirEditor(null, 'enviar')"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Crear comunicado</button>
               </div>
             </div>
-            <div id="send-done" class="hidden" style="margin-bottom:10px;padding:10px;border-radius:9px;background:rgba(var(--electric-tint),.08);border:1px solid rgba(var(--electric-tint),.25);">
-              <p style="color:var(--electric-text);font-weight:600;font-size:12.5px;">✓ Campaña enviada</p>
-              <p id="send-result" class="mini" style="margin-top:2px;"></p>
-            </div>
-            <p id="send-error" class="hidden" style="color:#dc2626;font-size:12px;margin-bottom:10px;"></p>
-            <button id="btn-send" onclick="enviar()" class="btn-primary w-full" style="justify-content:center;">
-              <i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar campaña
-            </button>
-            <p class="mini" id="send-hint" style="margin-top:8px;text-align:center;">Sube contactos y completa el asunto para enviar.</p>
+            <input id="buscar-1" class="input" style="max-width:320px;margin-bottom:12px;" placeholder="Buscar por nombre o asunto…" oninput="pintarSeleccion()">
+            <div class="tpl-grid" id="grid-sel"></div>
           </div>
 
+          <!-- Paso 2: destinatarios -->
+          <div id="paso-2" class="hidden">
+            <p class="h-sec">¿A quién se lo envías?</p>
+            <p class="mini" style="margin-bottom:12px;">Sube un Excel o CSV con una fila por persona. Debe tener una columna <b>correo</b>; las demás columnas (nombre, tienda, etc.) se pueden usar como variables en el comunicado.</p>
+
+            <div class="grid lg:grid-cols-3 gap-4 items-start">
+              <div class="lg:col-span-1 space-y-3">
+                <div id="drop-contacts" class="drop-zone" onclick="document.getElementById('inp-contacts').click()" ondragover="dz(event,'over')" ondragleave="dz(event,'leave')" ondrop="dz(event,'drop')" style="padding:22px;">
+                  <i data-lucide="file-spreadsheet" style="width:28px;height:28px;color:var(--electric-text);opacity:.6;margin:0 auto 8px;display:block;"></i>
+                  <p style="font-size:13px;font-weight:600;" id="drop-title">Arrastra tu Excel o CSV aquí</p>
+                  <p class="mini" style="margin-top:2px;">o haz clic para elegir el archivo</p>
+                </div>
+                <input id="inp-contacts" type="file" accept=".xlsx,.csv,.xls" class="hidden" onchange="subirContactos(this.files[0]); this.value='';">
+                <button class="btn-secondary w-full" style="justify-content:center;" onclick="descargarEjemplo()"><i data-lucide="download" class="w-3.5 h-3.5"></i> Descargar Excel de ejemplo</button>
+                <p class="fieldhelp">El ejemplo trae las columnas que usa el comunicado elegido.</p>
+              </div>
+              <div class="lg:col-span-2 space-y-3" id="contactos-res">
+                <div class="notice info"><i data-lucide="info" style="width:15px;height:15px;"></i><div>Aún no has subido la lista. Aquí verás cuántos correos se enviarán y una muestra de las filas.</div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Paso 3: revisar y enviar -->
+          <div id="paso-3" class="hidden">
+            <p class="h-sec">Revisa y envía</p>
+            <p class="mini" style="margin-bottom:12px;">Así lo verá cada persona. Usa las flechas para revisarlo con los datos de distintos destinatarios.</p>
+            <div class="grid lg:grid-cols-3 gap-5 items-start">
+              <div class="space-y-3">
+                <div><span class="fieldlabel">Asunto del correo</span><input id="cfg-subject" class="input" placeholder="Ej: Tus turnos de la próxima semana" oninput="refrescarPaso3()">
+                  <p class="fieldhelp">Puedes usar variables, por ejemplo: Hola {{nombre}}, …</p></div>
+                <div><span class="fieldlabel">Nombre interno del envío</span><input id="cfg-name" class="input" placeholder="Ej: Turnos semana 49">
+                  <p class="fieldhelp">Solo para identificarlo en el historial; el destinatario no lo ve.</p></div>
+                <div id="resumen-envio" class="space-y-2"></div>
+              </div>
+              <div class="lg:col-span-2 card" style="padding:0;overflow:hidden;">
+                <div class="ed-head">
+                  <div class="flex items-center gap-2" style="min-width:0;">
+                    <button class="icon-btn" title="Destinatario anterior" onclick="moverMuestra(-1)"><i data-lucide="chevron-left" style="width:15px;height:15px;"></i></button>
+                    <div style="min-width:0;">
+                      <p class="mini" style="line-height:1.1;">Viendo como</p>
+                      <p id="muestra-quien" style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px;"></p>
+                    </div>
+                    <button class="icon-btn" title="Destinatario siguiente" onclick="moverMuestra(1)"><i data-lucide="chevron-right" style="width:15px;height:15px;"></i></button>
+                  </div>
+                  <div class="seg" id="seg-dev-3">
+                    <button class="active" data-d="pc" onclick="dispositivo(3,'pc')"><i data-lucide="monitor" style="width:14px;height:14px;"></i> Computador</button>
+                    <button data-d="movil" onclick="dispositivo(3,'movil')"><i data-lucide="smartphone" style="width:14px;height:14px;"></i> Celular</button>
+                  </div>
+                </div>
+                <div style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:12.5px;">
+                  <span class="mini">Asunto:</span> <b id="muestra-asunto"></b>
+                </div>
+                <div class="ed-body" style="height:600px;">
+                  <div class="prev-wrap" id="prev-wrap-3"><iframe id="prev-3" sandbox=""></iframe></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="nav-foot">
+            <button class="btn-secondary" id="btn-atras" onclick="paso(pasoActual-1)"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Atrás</button>
+            <p class="mini" id="nav-msg" style="flex:1;text-align:right;"></p>
+            <button class="btn-primary" id="btn-sig" onclick="siguiente()">Siguiente <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
+          </div>
         </div>
-      </div>
+      </section>
+
+      <!-- ═════════════ VISTA: MIS COMUNICADOS ═════════════ -->
+      <section id="v-biblioteca" class="hidden">
+        <div class="flex items-start justify-between gap-3 flex-wrap" style="margin-bottom:14px;">
+          <div>
+            <p class="h-sec">Mis comunicados</p>
+            <p class="mini">Tus correos listos para reutilizar. Créalos con el editor, o sube un archivo HTML diseñado en otra herramienta (Canva, Mailchimp, Stripo, etc.).</p>
+          </div>
+          <div class="flex gap-2 items-center">
+            <input id="buscar-b" class="input" style="width:220px;" placeholder="Buscar…" oninput="pintarBiblioteca()">
+            <button class="btn-secondary" onclick="pedirArchivoHtml('biblioteca')"><i data-lucide="upload" class="w-3.5 h-3.5"></i> Subir HTML</button>
+            <button class="btn-primary" onclick="abrirEditor(null, 'biblioteca')"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Crear comunicado</button>
+          </div>
+        </div>
+        <div class="tpl-grid" id="grid-bib"></div>
+      </section>
+
+      <!-- ═════════════ VISTA: EDITOR ═════════════ -->
+      <section id="v-editor" class="hidden">
+        <div class="flex items-center justify-between gap-3 flex-wrap" style="margin-bottom:14px;">
+          <div class="flex items-center gap-3">
+            <button class="btn-secondary" onclick="cerrarEditor()"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Volver</button>
+            <div>
+              <p class="h-sec" id="ed-titulo">Nuevo comunicado</p>
+              <p class="mini" id="ed-sub">Escribe el contenido o sube un archivo HTML.</p>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button class="btn-secondary" onclick="pedirArchivoHtml('reemplazar')"><i data-lucide="upload" class="w-3.5 h-3.5"></i> Subir archivo HTML</button>
+            <button class="btn-primary" id="btn-guardar" onclick="guardarEditor()"><i data-lucide="save" class="w-3.5 h-3.5"></i> <span id="btn-guardar-t">Guardar comunicado</span></button>
+          </div>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-5 items-start">
+          <div class="lg:col-span-2 space-y-4">
+            <div class="card grid sm:grid-cols-2 gap-3">
+              <div><span class="fieldlabel">Nombre del comunicado *</span><input id="ed-name" class="input" placeholder="Ej: Bienvenida nuevos Karriers" oninput="marcarCambio()"></div>
+              <div><span class="fieldlabel">Asunto sugerido</span><input id="ed-subject" class="input" placeholder="Ej: ¡Bienvenido a Karri, {{nombre}}!" oninput="marcarCambio()"></div>
+            </div>
+
+            <div class="card" style="padding:0;overflow:hidden;">
+              <div class="ed-head">
+                <div class="seg" id="seg-modo">
+                  <button class="active" data-m="visual" onclick="modoEditor('visual')"><i data-lucide="type" style="width:14px;height:14px;"></i> Editar</button>
+                  <button data-m="code" onclick="modoEditor('code')"><i data-lucide="code-2" style="width:14px;height:14px;"></i> Código HTML</button>
+                  <button data-m="preview" onclick="modoEditor('preview')"><i data-lucide="eye" style="width:14px;height:14px;"></i> Vista previa</button>
+                </div>
+                <div class="seg hidden" id="seg-dev-e">
+                  <button class="active" data-d="pc" onclick="dispositivo('e','pc')"><i data-lucide="monitor" style="width:14px;height:14px;"></i></button>
+                  <button data-d="movil" onclick="dispositivo('e','movil')"><i data-lucide="smartphone" style="width:14px;height:14px;"></i></button>
+                </div>
+              </div>
+              <div class="ed-toolbar" id="vToolbar">
+                <button class="tbtn" title="Negrita" onmousedown="cmd(event,'bold')"><i data-lucide="bold" style="width:15px;height:15px;"></i></button>
+                <button class="tbtn" title="Cursiva" onmousedown="cmd(event,'italic')"><i data-lucide="italic" style="width:15px;height:15px;"></i></button>
+                <button class="tbtn" title="Subrayado" onmousedown="cmd(event,'underline')"><i data-lucide="underline" style="width:15px;height:15px;"></i></button>
+                <span class="tsep"></span>
+                <button class="tbtn" title="Título" onmousedown="cmd(event,'formatBlock','H2')"><i data-lucide="heading" style="width:15px;height:15px;"></i></button>
+                <button class="tbtn" title="Texto normal" onmousedown="cmd(event,'formatBlock','P')"><i data-lucide="pilcrow" style="width:15px;height:15px;"></i></button>
+                <button class="tbtn" title="Lista con viñetas" onmousedown="cmd(event,'insertUnorderedList')"><i data-lucide="list" style="width:15px;height:15px;"></i></button>
+                <button class="tbtn" title="Lista numerada" onmousedown="cmd(event,'insertOrderedList')"><i data-lucide="list-ordered" style="width:15px;height:15px;"></i></button>
+                <span class="tsep"></span>
+                <button class="tbtn" title="Alinear a la izquierda" onmousedown="cmd(event,'justifyLeft')"><i data-lucide="align-left" style="width:15px;height:15px;"></i></button>
+                <button class="tbtn" title="Centrar" onmousedown="cmd(event,'justifyCenter')"><i data-lucide="align-center" style="width:15px;height:15px;"></i></button>
+                <span class="tsep"></span>
+                <button class="tbtn" title="Insertar enlace" onmousedown="enlace(event)"><i data-lucide="link" style="width:15px;height:15px;"></i></button>
+                <button class="tbtn" title="Insertar imagen (desde una URL)" onmousedown="imagen(event)"><i data-lucide="image" style="width:15px;height:15px;"></i></button>
+                <label class="tbtn" title="Color del texto"><i data-lucide="palette" style="width:15px;height:15px;"></i>
+                  <input type="color" style="position:absolute;inset:0;opacity:0;cursor:pointer;" onchange="cmd(null,'foreColor',this.value)"></label>
+                <button class="tbtn" title="Quitar formato" onmousedown="cmd(event,'removeFormat')"><i data-lucide="eraser" style="width:15px;height:15px;"></i></button>
+                <span class="tsep"></span>
+                <select id="varSelect" class="input" style="width:auto;padding:5px 8px;font-size:12px;" onchange="insertarVar(this.value); this.value='';"></select>
+              </div>
+              <div class="ed-body" id="ed-body" ondragover="edDrag(event,true)" ondragleave="edDrag(event,false)" ondrop="edDrop(event)">
+                <iframe id="ed-visual" class="ed-frame" sandbox="allow-same-origin"></iframe>
+                <textarea id="ed-code" class="ed-code hidden" spellcheck="false" oninput="onCodigo()"></textarea>
+                <div class="prev-wrap hidden" id="prev-wrap-e"><iframe id="prev-e" sandbox=""></iframe></div>
+                <div class="ed-drop"><i data-lucide="file-code-2" style="width:30px;height:30px;"></i>Suelta el archivo .html para usarlo</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="card">
+              <p style="font-size:13px;font-weight:600;margin-bottom:6px;">Revisión del comunicado</p>
+              <div id="ed-checks"></div>
+            </div>
+            <div class="card">
+              <p style="font-size:13px;font-weight:600;margin-bottom:4px;">Personalizar con variables</p>
+              <p class="mini" style="margin-bottom:8px;">Escribe el nombre de una columna de tu Excel entre llaves dobles y se reemplazará por el dato de cada persona. Haz clic para insertarla:</p>
+              <div id="ed-vars-sugeridas"></div>
+              <p class="mini" style="margin-top:10px;">Ejemplo: <span class="var-chip">Hola {{nombre}}</span> → <b>Hola Ana</b></p>
+            </div>
+            <div class="card">
+              <p style="font-size:13px;font-weight:600;margin-bottom:6px;">Consejos para subir HTML</p>
+              <ul class="mini" style="list-style:disc;padding-left:16px;line-height:1.6;">
+                <li>Las imágenes deben estar en internet (dirección que empiece con <b>https://</b>). Las de tu computador no se verán.</li>
+                <li>Gmail recorta los correos de más de <b>102 KB</b>.</li>
+                <li>Los correos no ejecutan JavaScript ni formularios.</li>
+                <li>Revisa siempre la <b>Vista previa en celular</b>: la mayoría lo abre ahí.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<input id="inp-html" type="file" accept=".html,.htm,text/html" class="hidden" onchange="leerArchivoHtml(this.files[0]); this.value='';">
+
+<!-- Modal genérico de confirmación -->
+<div class="modal-bg hidden" id="modal-bg">
+  <div class="modal">
+    <div class="modal-header"><p style="font-size:14px;font-weight:700;" id="modal-t"></p>
+      <button class="icon-btn" onclick="cerrarModal(false)"><i data-lucide="x" style="width:14px;height:14px;"></i></button></div>
+    <div class="modal-body" id="modal-b"></div>
+    <div class="modal-footer">
+      <button class="btn-secondary" onclick="cerrarModal(false)" id="modal-no">Cancelar</button>
+      <button class="btn-primary" onclick="cerrarModal(true)" id="modal-si">Confirmar</button>
     </div>
   </div>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/sidebar.js?v=20261130"></script>
+<script src="/sidebar.js?v=20261204"></script>
 <script>
-const WEBHOOK = document.getElementById('cfg-webhook').value;
+// ═════════════════════════════ Utilidades ═════════════════════════════
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+function icons() { if (window.lucide) lucide.createIcons(); }
+function toast(msg, ms = 2800) {
+  const t = document.createElement('div'); t.className = 'toast';
+  t.innerHTML = '<i data-lucide="check-circle-2" style="width:16px;height:16px;color:#78fcd6;"></i>' + esc(msg);
+  document.body.appendChild(t); icons(); setTimeout(() => t.remove(), ms);
+}
+const fechaCorta = iso => iso ? new Date(iso).toLocaleDateString('es-CL', { day:'2-digit', month:'short', year:'numeric' }) : '';
+const kb = bytes => (bytes / 1024).toFixed(bytes < 10240 ? 1 : 0) + ' KB';
+
+let _modalResolve = null;
+function confirmar(titulo, cuerpoHtml, { si = 'Confirmar', no = 'Cancelar', peligro = false } = {}) {
+  $('modal-t').textContent = titulo; $('modal-b').innerHTML = cuerpoHtml;
+  $('modal-si').textContent = si; $('modal-no').textContent = no;
+  $('modal-si').className = peligro ? 'btn-danger' : 'btn-primary';
+  $('modal-bg').classList.remove('hidden'); icons();
+  return new Promise(r => { _modalResolve = r; });
+}
+function cerrarModal(v) { $('modal-bg').classList.add('hidden'); if (_modalResolve) { _modalResolve(v); _modalResolve = null; } }
+
+// Variables {{x}}: mismo criterio que el servidor (sin distinguir mayúsculas,
+// tildes ni espacios).
+const VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
+const claveVar = k => String(k).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function variablesDe(html) { const s = new Set(); for (const m of String(html || '').matchAll(VAR_RE)) s.add(m[1]); return [...s]; }
+function valorDe(row, key) {
+  if (!row) return undefined;
+  if (Object.prototype.hasOwnProperty.call(row, key)) return row[key];
+  const c = claveVar(key);
+  for (const k of Object.keys(row)) if (claveVar(k) === c) return row[k];
+  return undefined;
+}
+function personalizar(html, row, marcarFaltantes = true) {
+  return String(html || '').replace(VAR_RE, (m, k) => {
+    const v = valorDe(row, k);
+    if (v !== undefined && v !== null && v !== '') return esc(v);
+    return marcarFaltantes ? `<span style="background:#fef3c7;color:#92400e;border-radius:4px;padding:0 3px;">${esc(m)}</span>` : m;
+  });
+}
+function personalizarTexto(txt, row) {
+  return String(txt || '').replace(VAR_RE, (m, k) => { const v = valorDe(row, k); return v !== undefined && v !== null && v !== '' ? String(v) : m; });
+}
+
+// Revisión automática del HTML: lo que suele salir mal al enviar.
+function analizar(html) {
+  const out = [];
+  const bytes = new Blob([html || '']).size;
+  if (!String(html || '').trim()) { out.push({ t:'err', m:'El comunicado está vacío.' }); return out; }
+  out.push(bytes > 102 * 1024
+    ? { t:'warn', m:`Pesa ${kb(bytes)}: Gmail lo mostrará recortado ("Mensaje recortado"). Usa imágenes por URL y menos contenido.` }
+    : { t:'ok', m:`Tamaño ${kb(bytes)} (bajo el límite de Gmail de 102 KB).` });
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const imgs = [...doc.querySelectorAll('img')];
+  const locales = imgs.filter(i => { const s = (i.getAttribute('src') || '').trim(); return s && !/^(https?:|data:|cid:|\{\{)/i.test(s); });
+  const incrustadas = imgs.filter(i => /^data:/i.test(i.getAttribute('src') || ''));
+  if (locales.length) out.push({ t:'err', m:`${locales.length} imagen(es) apuntan a archivos de tu computador (ej: "${esc((locales[0].getAttribute('src') || '').slice(0, 40))}") y no se verán. Súbelas a internet y usa su dirección https://.` });
+  if (incrustadas.length) out.push({ t:'warn', m:`${incrustadas.length} imagen(es) van incrustadas en el código; Gmail y Outlook suelen bloquearlas. Mejor usar imágenes con dirección https://.` });
+  if (imgs.length && !locales.length && !incrustadas.length) out.push({ t:'ok', m:`${imgs.length} imagen(es) con dirección web.` });
+  if (doc.querySelector('script')) out.push({ t:'warn', m:'Tiene código JavaScript: los correos no lo ejecutan y algunos lo marcan como spam. Conviene quitarlo.' });
+  if (doc.querySelector('form, input, button')) out.push({ t:'warn', m:'Tiene formularios o botones de formulario: no funcionan en correos. Usa enlaces.' });
+  if (doc.querySelector('link[rel="stylesheet"]')) out.push({ t:'warn', m:'Usa fuentes u hojas de estilo externas: Gmail y Outlook las ignoran y mostrarán una fuente de respaldo. Revisa que igual se vea bien.' });
+  const enlacesVacios = [...doc.querySelectorAll('a')].filter(a => { const h = (a.getAttribute('href') || '').trim(); return !h || h === '#'; });
+  if (enlacesVacios.length) out.push({ t:'warn', m:`${enlacesVacios.length} enlace(s) sin dirección (no llevan a ningún lado).` });
+  const vars = variablesDe(html);
+  out.push(vars.length
+    ? { t:'ok', m:'Personalizado con: ' + vars.map(v => `<span class="var-chip">{{${esc(v)}}}</span>`).join('') }
+    : { t:'info', m:'No usa variables. Todos recibirán exactamente el mismo texto. Puedes agregar {{nombre}} para saludar a cada uno.' });
+  return out;
+}
+function pintarChecks(el, lista) {
+  const ic = { ok:'check-circle-2', warn:'alert-triangle', err:'x-circle', info:'info' };
+  el.innerHTML = lista.map(c => `<div class="check"><i data-lucide="${ic[c.t]}" class="${c.t}-c" style="width:15px;height:15px;"></i><div>${c.m}</div></div>`).join('');
+  icons();
+}
+
+// ═════════════════════════════ Estado ═════════════════════════════
+let plantillas = [];          // resumen de cada comunicado (sin html)
+const htmlCache = new Map();  // id → html
+let vista = 'enviar';
+let pasoActual = 1;
+let seleccion = null;         // { id, name, subject, html, variables }
+let contactos = null;         // respuesta de parse-contacts + fileName
+let muestraIdx = 0;
+let enviando = false, campaniaActual = null;
+
 const STARTER = `<!DOCTYPE html>
 <html>
-<head><meta charset="utf-8"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#f4f5f4;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">
   <div style="max-width:600px;margin:0 auto;padding:28px 24px;background:#ffffff;">
     <p style="font-size:15px;">Hola {{nombre}},</p>
@@ -167,216 +437,440 @@ const STARTER = `<!DOCTYPE html>
 </body>
 </html>`;
 
-let mode = 'visual';
-let rawHtml = STARTER;
-let docSkeleton = null;      // Document parseado (para reconstruir el HTML completo desde el visual)
-let contactsData = null;     // { tempId, headers, preview, total }
-let variablesDisponibles = ['nombre', 'correo'];
-let sending = false;
-
-function icons() { if (window.lucide) lucide.createIcons(); }
-
-// ── Editor: modo Visual / HTML / Vista previa ──────────────────────────────
-function commit() {
-  if (mode === 'visual') rawHtml = visualToHtml();
-  else if (mode === 'code') rawHtml = document.getElementById('edCode').value;
+async function api(url, opts = {}) {
+  const r = await fetch(url, opts);
+  let data = null; try { data = await r.json(); } catch (e) {}
+  if (!r.ok || (data && data.error)) throw new Error((data && data.error) || `Error ${r.status}`);
+  return data;
 }
-function visualToHtml() {
-  const body = document.getElementById('edVisual').innerHTML;
-  if (docSkeleton && docSkeleton.body) {
-    docSkeleton.body.innerHTML = body;
-    return '<!DOCTYPE html>\n' + docSkeleton.documentElement.outerHTML;
-  }
-  return body;
-}
-function htmlToVisual(html) {
-  docSkeleton = new DOMParser().parseFromString(html, 'text/html');
-  document.getElementById('edVisual').innerHTML = docSkeleton.body ? docSkeleton.body.innerHTML : html;
-}
-function personalizar(html) {
-  const row = (contactsData && contactsData.preview && contactsData.preview[0]) || {};
-  return html.replace(/\{\{([^}]+)\}\}/g, (m, k) => {
-    const key = k.trim();
-    const v = row[key] != null && row[key] !== '' ? row[key] : null;
-    return v != null ? String(v) : '[' + key + ']';
-  });
+async function htmlDe(id) {
+  if (htmlCache.has(id)) return htmlCache.get(id);
+  const t = await api('/api/ob/templates/' + encodeURIComponent(id));
+  htmlCache.set(id, t.html); return t.html;
 }
 
-// Muestra un modo cargando rawHtml en su widget. NO hace commit (se usa al
-// iniciar y al cargar plantilla, cuando el widget actual puede estar vacío y
-// no debe pisar rawHtml).
-function mostrar(to) {
-  mode = to;
-  document.querySelectorAll('.ed-tab').forEach(b => b.classList.toggle('active', b.dataset.m === to));
-  document.getElementById('vToolbar').style.display = to === 'visual' ? 'flex' : 'none';
-  document.getElementById('edVisual').style.display  = to === 'visual'  ? 'block' : 'none';
-  document.getElementById('edCode').style.display    = to === 'code'    ? 'block' : 'none';
-  document.getElementById('edPreview').style.display = to === 'preview' ? 'block' : 'none';
-  if (to === 'visual') { htmlToVisual(rawHtml); try { document.execCommand('styleWithCSS', false, true); } catch (e) {} }
-  else if (to === 'code') document.getElementById('edCode').value = rawHtml;
-  else if (to === 'preview') document.getElementById('edPreview').srcdoc = personalizar(rawHtml);
+// ═════════════════════════════ Vistas ═════════════════════════════
+function irVista(v) {
+  if (vista === 'editor' && edSucio && !confirm('Tienes cambios sin guardar en el comunicado. ¿Salir igual?')) return;
+  vista = v;
+  document.querySelectorAll('.main-tab').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+  $('v-enviar').classList.toggle('hidden', v !== 'enviar');
+  $('v-biblioteca').classList.toggle('hidden', v !== 'biblioteca');
+  $('v-editor').classList.toggle('hidden', v !== 'editor');
+  if (v === 'biblioteca') pintarBiblioteca();
+  if (v === 'enviar') paso(pasoActual);
+  $('scroller').scrollTop = 0;
   icons();
 }
-// Cambio de pestaña por el usuario: captura lo editado y luego muestra el nuevo modo.
-function setMode(to) { commit(); mostrar(to); }
-function onVisualInput() { rawHtml = visualToHtml(); }
-function onCodeInput() { rawHtml = document.getElementById('edCode').value; }
 
-// ── Barra de formato (execCommand; mantiene el foco en el editor) ───────────
-function focoEditor() { document.getElementById('edVisual').focus(); }
-function cmd(e, c) { e.preventDefault(); focoEditor(); document.execCommand(c, false, null); onVisualInput(); }
-function bloque(e, tag) { e.preventDefault(); focoEditor(); document.execCommand('formatBlock', false, tag); onVisualInput(); }
-function color(e, val) { focoEditor(); try { document.execCommand('styleWithCSS', false, true); } catch (x) {} document.execCommand('foreColor', false, val); onVisualInput(); }
-function enlace(e) { e.preventDefault(); focoEditor(); const url = prompt('URL del enlace:', 'https://'); if (url) document.execCommand('createLink', false, url); onVisualInput(); }
-function imagen(e) { e.preventDefault(); focoEditor(); const url = prompt('URL de la imagen:', 'https://'); if (url) document.execCommand('insertImage', false, url); onVisualInput(); }
-
-function insertVar(v) {
-  if (!v) return;
-  const token = '{{' + v + '}}';
-  if (mode === 'visual') { focoEditor(); document.execCommand('insertText', false, token); onVisualInput(); }
-  else if (mode === 'code') {
-    const ta = document.getElementById('edCode');
-    const s = ta.selectionStart, e = ta.selectionEnd;
-    ta.value = ta.value.slice(0, s) + token + ta.value.slice(e);
-    ta.selectionStart = ta.selectionEnd = s + token.length; ta.focus();
-    onCodeInput();
-  } else { alert('Cambia a Visual o HTML para insertar la variable.'); }
-}
-
-// ── Contactos ───────────────────────────────────────────────────────────────
-function ev(e, action) {
-  e.preventDefault();
-  const el = document.getElementById('drop-contacts');
-  if (action === 'over') el.classList.add('drag');
-  else if (action === 'leave') el.classList.remove('drag');
-  else { el.classList.remove('drag'); if (e.dataTransfer.files[0]) handleContacts(e.dataTransfer.files[0]); }
-}
-async function handleContacts(file) {
-  if (!file) return;
-  const fd = new FormData(); fd.append('file', file);
-  try {
-    const r = await fetch('/api/ob/email/parse-contacts', { method: 'POST', body: fd }).then(x => x.json());
-    if (r.error) throw new Error(r.error);
-    contactsData = r;
-    variablesDisponibles = Array.from(new Set([...(r.headers || []), 'nombre', 'correo']));
-    document.getElementById('contacts-info').classList.remove('hidden');
-    document.getElementById('contacts-name').textContent = file.name;
-    document.getElementById('contacts-count').textContent = `${r.total} contactos · columnas: ${r.headers.join(', ')}`;
-    document.getElementById('contacts-vars').innerHTML =
-      '<p class="mini" style="margin-bottom:3px;">Variables (clic para copiar):</p>' +
-      (r.headers || []).map(h => `<span class="var-chip" onclick="copiarVar('${h}')">{{${h}}}</span>`).join('');
-    poblarVariables();
-    actualizarEstadoEnvio();
-    icons();
-  } catch (e) { alert('Error: ' + e.message); }
-}
-function copiarVar(h) { navigator.clipboard && navigator.clipboard.writeText('{{' + h + '}}'); }
-function poblarVariables() {
-  const sel = document.getElementById('varSelect');
-  sel.innerHTML = '<option value="">Insertar variable…</option>' +
-    variablesDisponibles.map(v => `<option value="${v}">{{${v}}}</option>`).join('');
-}
-
-// ── Plantillas ──────────────────────────────────────────────────────────────
 async function cargarPlantillas() {
-  try {
-    const tpls = await fetch('/api/ob/templates').then(r => r.json());
-    const sel = document.getElementById('tplSelect');
-    sel.innerHTML = '<option value="">Plantillas…</option>' +
-      tpls.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
-  } catch (e) {}
-}
-async function usarPlantilla(id) {
-  if (!id) return;
-  try {
-    const tpl = await fetch('/api/ob/templates/' + id).then(r => r.json());
-    if (tpl && tpl.html) { rawHtml = tpl.html; mostrar(mode); }
-  } catch (e) { alert('No se pudo cargar la plantilla'); }
-  document.getElementById('tplSelect').value = '';
-}
-async function guardarPlantilla() {
-  commit();
-  const name = prompt('Nombre de la plantilla:');
-  if (!name) return;
-  try {
-    await fetch('/api/ob/templates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim(), html: rawHtml }) });
-    await cargarPlantillas();
-    alert('Plantilla guardada ✓');
-  } catch (e) { alert('No se pudo guardar'); }
-}
-
-// ── Enviar ──────────────────────────────────────────────────────────────────
-function actualizarEstadoEnvio() {
-  const ok = !!(contactsData && contactsData.total && document.getElementById('cfg-subject').value.trim() && rawHtml.trim());
-  document.getElementById('send-hint').style.display = ok ? 'none' : '';
-  return ok;
-}
-async function enviar() {
-  if (sending) return;
-  commit();
-  if (!contactsData || !contactsData.total) return alert('Primero sube la lista de contactos.');
-  if (!document.getElementById('cfg-subject').value.trim()) return alert('Falta el asunto del correo.');
-  if (!document.getElementById('cfg-name').value.trim()) return alert('Ponle un nombre a la campaña.');
-  if (!rawHtml.trim()) return alert('El correo está vacío.');
-
-  sending = true;
-  const btn = document.getElementById('btn-send'); btn.disabled = true;
-  document.getElementById('send-error').classList.add('hidden');
-  document.getElementById('send-done').classList.add('hidden');
-  document.getElementById('send-progress').classList.remove('hidden');
-  document.getElementById('send-status').textContent = 'Preparando envío…';
-  document.getElementById('send-bar').style.width = '30%';
-
-  try {
-    // Registrar el HTML actual en el servidor → htmlTempId
-    const fd = new FormData();
-    fd.append('file', new File([rawHtml], 'correo.html', { type: 'text/html' }));
-    const ph = await fetch('/api/ob/email/parse-html', { method: 'POST', body: fd }).then(x => x.json());
-    if (ph.error) throw new Error(ph.error);
-
-    const body = {
-      contactsTempId: contactsData.tempId,
-      htmlTempId:     ph.tempId,
-      name:           document.getElementById('cfg-name').value,
-      subject:        document.getElementById('cfg-subject').value,
-      fromName:       document.getElementById('cfg-fromName').value,
-      fromEmail:      document.getElementById('cfg-fromEmail').value,
-      webhookUrl:     WEBHOOK,
-    };
-    const r = await fetch('/api/ob/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json());
-    if (r.error) throw new Error(r.error);
-    document.getElementById('send-status').textContent = `Enviando ${r.total} correos…`;
-    document.getElementById('send-bar').style.width = '80%';
-    // El resultado final llega por Socket.io (campaign:complete / campaign:error)
-  } catch (e) {
-    document.getElementById('send-progress').classList.add('hidden');
-    document.getElementById('send-error').classList.remove('hidden');
-    document.getElementById('send-error').textContent = 'Error: ' + e.message;
-    btn.disabled = false; sending = false;
+  try { plantillas = await api('/api/ob/templates'); } catch (e) { plantillas = []; }
+  $('tpl-count').textContent = plantillas.length;
+  if (seleccion) {
+    const s = plantillas.find(p => p.id === seleccion.id);
+    if (!s) seleccion = null; else Object.assign(seleccion, s);
   }
 }
 
+// Miniatura: iframe aislado (sin scripts) con el correo a escala.
+function miniatura(id) {
+  return `<div class="thumb" onclick="${vista === 'biblioteca' ? `verComunicado('${id}')` : `elegir('${id}')`}" title="${vista === 'biblioteca' ? 'Ver' : 'Elegir'}">
+    <iframe sandbox="" data-thumb="${id}" loading="lazy"></iframe>
+    <span class="sel-check"><i data-lucide="check" style="width:15px;height:15px;"></i></span></div>`;
+}
+async function llenarMiniaturas(root) {
+  for (const f of root.querySelectorAll('iframe[data-thumb]')) {
+    try { f.srcdoc = personalizar(await htmlDe(f.dataset.thumb), {}, false); } catch (e) {}
+  }
+}
+function filtrar(q) {
+  q = claveVar(q || '');
+  return plantillas.filter(p => !q || claveVar(p.name + ' ' + p.subject).includes(q));
+}
+function metaLinea(p) {
+  return `Actualizado ${fechaCorta(p.updatedAt)}${p.createdBy ? ' · ' + esc(p.createdBy) : ''}`;
+}
+
+// ── Biblioteca ──
+function pintarBiblioteca() {
+  const lista = filtrar($('buscar-b').value);
+  const nuevo = `<button class="new-card" onclick="abrirEditor(null,'biblioteca')"><i data-lucide="plus-circle" style="width:30px;height:30px;"></i>
+      <b style="font-size:13px;">Crear comunicado</b><span class="mini">Con el editor, sin saber HTML</span></button>
+    <button class="new-card" onclick="pedirArchivoHtml('biblioteca')"><i data-lucide="file-up" style="width:30px;height:30px;"></i>
+      <b style="font-size:13px;">Subir archivo HTML</b><span class="mini">Diseñado en Canva, Mailchimp, Stripo u otra herramienta</span></button>`;
+  $('grid-bib').innerHTML = lista.map(p => `
+    <div class="tpl-card">
+      ${miniatura(p.id)}
+      <div class="tpl-body">
+        <p class="tpl-name">${esc(p.name)}</p>
+        <p class="tpl-subj" title="${esc(p.subject)}">${p.subject ? 'Asunto: ' + esc(p.subject) : '<i>Sin asunto sugerido</i>'}</p>
+        <p class="mini">${metaLinea(p)}</p>
+        <div>${(p.variables || []).slice(0, 5).map(v => `<span class="var-chip">{{${esc(v)}}}</span>`).join('')}</div>
+        <div class="tpl-actions" style="margin-top:auto;padding-top:8px;">
+          <button class="btn-primary" style="flex:1;justify-content:center;" onclick="usarParaEnviar('${p.id}')"><i data-lucide="send" class="w-3.5 h-3.5"></i> Usar para enviar</button>
+          <button class="icon-btn" title="Editar" onclick="abrirEditor('${p.id}','biblioteca')"><i data-lucide="pencil" style="width:14px;height:14px;"></i></button>
+          <button class="icon-btn" title="Duplicar" onclick="duplicar('${p.id}')"><i data-lucide="copy" style="width:14px;height:14px;"></i></button>
+          <button class="icon-btn" title="Descargar HTML" onclick="descargarHtml('${p.id}')"><i data-lucide="download" style="width:14px;height:14px;"></i></button>
+          <button class="icon-btn danger" title="Eliminar" onclick="eliminar('${p.id}')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>
+        </div>
+      </div>
+    </div>`).join('') + nuevo;
+  if (!lista.length && $('buscar-b').value) $('grid-bib').insertAdjacentHTML('afterbegin', `<p class="mini" style="grid-column:1/-1;">No hay comunicados que coincidan con "${esc($('buscar-b').value)}".</p>`);
+  icons(); llenarMiniaturas($('grid-bib'));
+}
+function verComunicado(id) { abrirEditor(id, 'biblioteca', 'preview'); }
+async function usarParaEnviar(id) { await elegir(id); pasoActual = 1; irVista('enviar'); paso(contactos ? 3 : 2); }
+async function duplicar(id) {
+  try { await api(`/api/ob/templates/${id}/duplicar`, { method: 'POST' }); await cargarPlantillas(); pintarBiblioteca(); toast('Comunicado duplicado'); }
+  catch (e) { alert('No se pudo duplicar: ' + e.message); }
+}
+async function eliminar(id) {
+  const p = plantillas.find(x => x.id === id); if (!p) return;
+  const ok = await confirmar('Eliminar comunicado', `¿Eliminar <b>${esc(p.name)}</b>? Esta acción no se puede deshacer. Los envíos ya hechos no se ven afectados.`, { si: 'Eliminar', peligro: true });
+  if (!ok) return;
+  try { await api('/api/ob/templates/' + id, { method: 'DELETE' }); htmlCache.delete(id); if (seleccion && seleccion.id === id) seleccion = null; await cargarPlantillas(); pintarBiblioteca(); toast('Comunicado eliminado'); }
+  catch (e) { alert('No se pudo eliminar: ' + e.message); }
+}
+async function descargarHtml(id) {
+  const p = plantillas.find(x => x.id === id);
+  const blob = new Blob([await htmlDe(id)], { type: 'text/html' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = (p ? p.name : 'comunicado').replace(/[^\w\-áéíóúñ ]+/gi, '').trim().replace(/\s+/g, '_') + '.html';
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ═════════════════════════════ Asistente de envío ═════════════════════════════
+const PASOS = [
+  { t: 'Comunicado',     s: () => seleccion ? seleccion.name : 'Elige qué enviar' },
+  { t: 'Destinatarios',  s: () => contactos ? `${contactos.validos} correos · ${contactos.fileName}` : 'Sube tu Excel' },
+  { t: 'Revisar y enviar', s: () => 'Asunto y vista previa' },
+];
+function pasoListo(n) { if (n === 1) return !!seleccion; if (n === 2) return !!(contactos && contactos.validos > 0); return true; }
+function pintarStepper() {
+  $('stepper').innerHTML = PASOS.map((p, i) => {
+    const n = i + 1, done = n < pasoActual && pasoListo(n), cur = n === pasoActual;
+    const alcanzable = n <= pasoActual || [...Array(n - 1)].every((_, j) => pasoListo(j + 1));
+    return (i ? `<div class="stp-line ${n <= pasoActual ? 'done' : ''}"></div>` : '') +
+      `<button class="stp ${cur ? 'current' : ''} ${done ? 'done' : ''}" ${alcanzable ? `onclick="paso(${n})"` : 'disabled'}>
+        <span class="stp-num">${done ? '<i data-lucide="check" style="width:15px;height:15px;"></i>' : n}</span>
+        <span><span class="stp-t" style="display:block;">${p.t}</span><span class="stp-s" style="display:block;">${esc(p.s())}</span></span></button>`;
+  }).join('');
+}
+function paso(n) {
+  n = Math.max(1, Math.min(3, n));
+  for (let j = 1; j < n; j++) if (!pasoListo(j)) { n = j; break; }
+  pasoActual = n;
+  [1, 2, 3].forEach(i => $('paso-' + i).classList.toggle('hidden', i !== n));
+  $('btn-atras').style.visibility = n === 1 ? 'hidden' : 'visible';
+  if (n === 1) pintarSeleccion();
+  if (n === 2) pintarContactos();
+  if (n === 3) prepararPaso3();
+  actualizarNav(); pintarStepper(); icons();
+}
+function actualizarNav() {
+  const b = $('btn-sig'), msg = $('nav-msg');
+  if (pasoActual === 1) { b.innerHTML = 'Siguiente: destinatarios <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>'; b.disabled = !seleccion; msg.textContent = seleccion ? '' : 'Elige un comunicado para continuar.'; }
+  else if (pasoActual === 2) { b.innerHTML = 'Siguiente: revisar <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>'; b.disabled = !pasoListo(2); msg.textContent = pasoListo(2) ? '' : (contactos ? 'La lista no tiene correos válidos.' : 'Sube la lista de destinatarios para continuar.'); }
+  else {
+    const n = contactos ? contactos.validos : 0;
+    b.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5"></i> Enviar a ${n} ${n === 1 ? 'persona' : 'personas'}`;
+    b.disabled = enviando || !$('cfg-subject').value.trim();
+    msg.textContent = $('cfg-subject').value.trim() ? '' : 'Escribe el asunto del correo.';
+  }
+  icons();
+}
+function siguiente() { if (pasoActual < 3) paso(pasoActual + 1); else enviar(); }
+
+// ── Paso 1 ──
+function pintarSeleccion() {
+  const lista = filtrar($('buscar-1').value);
+  if (!plantillas.length) {
+    $('grid-sel').innerHTML = `<div class="notice info" style="grid-column:1/-1;"><i data-lucide="info" style="width:15px;height:15px;"></i><div>Todavía no tienes comunicados guardados. Crea uno con el editor o sube un archivo HTML con los botones de arriba.</div></div>`;
+    icons(); return;
+  }
+  $('grid-sel').innerHTML = lista.map(p => `
+    <div class="tpl-card ${seleccion && seleccion.id === p.id ? 'sel' : ''}">
+      ${miniatura(p.id)}
+      <div class="tpl-body" style="cursor:pointer;" onclick="elegir('${p.id}')">
+        <p class="tpl-name">${esc(p.name)}</p>
+        <p class="tpl-subj">${p.subject ? 'Asunto: ' + esc(p.subject) : '<i>Sin asunto sugerido</i>'}</p>
+        <p class="mini">${metaLinea(p)}</p>
+      </div>
+    </div>`).join('') || `<p class="mini">No hay comunicados que coincidan.</p>`;
+  icons(); llenarMiniaturas($('grid-sel'));
+}
+async function elegir(id) {
+  const p = plantillas.find(x => x.id === id); if (!p) return;
+  try { seleccion = { ...p, html: await htmlDe(id) }; } catch (e) { return alert('No se pudo abrir el comunicado: ' + e.message); }
+  $('cfg-subject').value = p.subject || '';
+  $('cfg-name').value = `${p.name} — ${new Date().toLocaleDateString('es-CL')}`;
+  if (vista === 'enviar' && pasoActual === 1) { pintarSeleccion(); actualizarNav(); pintarStepper(); icons(); }
+}
+
+// ── Paso 2 ──
+function dz(e, a) {
+  e.preventDefault(); const el = $('drop-contacts');
+  if (a === 'over') el.classList.add('drag'); else if (a === 'leave') el.classList.remove('drag');
+  else { el.classList.remove('drag'); if (e.dataTransfer.files[0]) subirContactos(e.dataTransfer.files[0]); }
+}
+async function subirContactos(file) {
+  if (!file) return;
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return alert('El archivo debe ser Excel (.xlsx, .xls) o CSV.');
+  $('contactos-res').innerHTML = '<p class="mini">Leyendo archivo…</p>';
+  const fd = new FormData(); fd.append('file', file);
+  try {
+    contactos = { ...(await api('/api/ob/email/parse-contacts', { method: 'POST', body: fd })), fileName: file.name };
+    muestraIdx = 0;
+  } catch (e) { contactos = null; $('contactos-res').innerHTML = `<div class="notice err"><i data-lucide="x-circle" style="width:15px;height:15px;"></i><div>${esc(e.message)}</div></div>`; icons(); return; }
+  pintarContactos(); actualizarNav(); pintarStepper(); icons();
+}
+function faltantes() {
+  if (!seleccion || !contactos) return [];
+  const cols = (contactos.headers || []).map(claveVar);
+  return variablesDe(seleccion.html + ' ' + $('cfg-subject').value).filter(v => !cols.includes(claveVar(v)));
+}
+function pintarContactos() {
+  const el = $('contactos-res');
+  if (!contactos) { $('drop-title').textContent = 'Arrastra tu Excel o CSV aquí'; return; }
+  $('drop-title').textContent = 'Cambiar archivo';
+  const c = contactos;
+  let h = `<div class="notice ok"><i data-lucide="file-check-2" style="width:15px;height:15px;"></i><div><b>${esc(c.fileName)}</b> · ${c.total} filas</div></div>`;
+  if (!c.tieneCorreo) h += `<div class="notice err"><i data-lucide="x-circle" style="width:15px;height:15px;"></i><div>No encontramos la columna <b>correo</b>. Renombra la columna con los emails a "correo" (o "email") y vuelve a subir el archivo.</div></div>`;
+  h += `<div class="grid grid-cols-3 gap-3">
+      <div class="stat"><b class="ok-c">${c.validos}</b><span>se enviarán</span></div>
+      <div class="stat"><b class="${c.invalidos ? 'err-c' : ''}">${c.invalidos}</b><span>correo vacío o inválido (se omiten)</span></div>
+      <div class="stat"><b class="${c.duplicados ? 'warn-c' : ''}">${c.duplicados}</b><span>repetidos (se envía uno)</span></div></div>`;
+  if (c.invalidos) h += `<div class="notice warn"><i data-lucide="alert-triangle" style="width:15px;height:15px;"></i><div>Filas con problema: ${c.ejemplosInvalidos.map(x => `fila ${x.fila}: ${esc(x.valor)}`).join(', ')}${c.invalidos > c.ejemplosInvalidos.length ? '…' : ''}</div></div>`;
+  const falt = faltantes();
+  if (falt.length) h += `<div class="notice warn"><i data-lucide="alert-triangle" style="width:15px;height:15px;"></i><div>El comunicado usa ${falt.map(v => `<span class="var-chip warn">{{${esc(v)}}}</span>`).join('')} pero tu Excel no tiene esa columna. Si envías así, aparecerá tal cual en el correo. Agrega la columna o quita la variable del comunicado.</div></div>`;
+  else if (seleccion && variablesDe(seleccion.html).length) h += `<div class="notice ok"><i data-lucide="check-circle-2" style="width:15px;height:15px;"></i><div>Todas las variables del comunicado tienen su columna en el Excel.</div></div>`;
+  const cols = c.headers || [];
+  h += `<p class="mini">Primeras filas del archivo:</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th>${cols.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>` +
+    (c.preview || []).map((r, i) => `<tr><td class="mini">${i + 2}</td>${cols.map(x => `<td title="${esc(r[x])}">${esc(r[x])}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+  el.innerHTML = h; icons();
+}
+function descargarEjemplo() {
+  const vars = seleccion ? variablesDe(seleccion.html + ' ' + (seleccion.subject || '')) : [];
+  const cols = ['nombre', 'correo', ...vars.filter(v => !['nombre', 'correo'].includes(claveVar(v)))];
+  const fila = cols.map(c => claveVar(c) === 'nombre' ? 'Ana Pérez' : claveVar(c) === 'correo' ? 'ana.perez@ejemplo.cl' : 'ejemplo');
+  const csv = '﻿' + [cols, fila].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'destinatarios_ejemplo.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ── Paso 3 ──
+function prepararPaso3() { muestraIdx = Math.min(muestraIdx, Math.max(0, (contactos?.preview?.length || 1) - 1)); refrescarPaso3(); }
+function filaMuestra() {
+  const vistos = new Set();
+  const filas = (contactos?.preview || []).filter(r => {
+    const c = String(valorDe(r, 'correo') ?? valorDe(r, 'email') ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) || vistos.has(c)) return false;
+    vistos.add(c); return true;
+  });
+  return { filas, fila: filas[muestraIdx] || {} };
+}
+function moverMuestra(d) { const { filas } = filaMuestra(); if (!filas.length) return; muestraIdx = (muestraIdx + d + filas.length) % filas.length; refrescarPaso3(); }
+function refrescarPaso3() {
+  if (!seleccion) return;
+  const { filas, fila } = filaMuestra();
+  const nombre = valorDe(fila, 'nombre'), correo = valorDe(fila, 'correo') ?? valorDe(fila, 'email');
+  $('muestra-quien').textContent = filas.length ? `${nombre || '(sin nombre)'} · ${correo} (${muestraIdx + 1} de ${filas.length} de muestra)` : 'Destinatario de ejemplo';
+  $('muestra-asunto').textContent = personalizarTexto($('cfg-subject').value, fila) || '(sin asunto)';
+  $('prev-3').srcdoc = personalizar(seleccion.html, fila);
+  const falt = faltantes();
+  const checks = analizar(seleccion.html).filter(c => c.t === 'err' || c.t === 'warn');
+  let h = `<div class="notice ok"><i data-lucide="users" style="width:15px;height:15px;"></i><div>Se enviará <b>${esc(seleccion.name)}</b> a <b>${contactos ? contactos.validos : 0}</b> personas de <b>${esc(contactos ? contactos.fileName : '')}</b>.</div></div>`;
+  if (falt.length) h += `<div class="notice warn"><i data-lucide="alert-triangle" style="width:15px;height:15px;"></i><div>Variables sin columna en el Excel (se verán marcadas en amarillo): ${falt.map(v => `<span class="var-chip warn">{{${esc(v)}}}</span>`).join('')}</div></div>`;
+  checks.forEach(c => { h += `<div class="notice ${c.t}"><i data-lucide="${c.t === 'err' ? 'x-circle' : 'alert-triangle'}" style="width:15px;height:15px;"></i><div>${c.m}</div></div>`; });
+  $('resumen-envio').innerHTML = h;
+  actualizarNav(); icons();
+}
+function dispositivo(cual, d) {
+  const seg = $(cual === 3 ? 'seg-dev-3' : 'seg-dev-e');
+  seg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.d === d));
+  $(cual === 3 ? 'prev-wrap-3' : 'prev-wrap-e').classList.toggle('movil', d === 'movil');
+}
+
+async function enviar() {
+  if (enviando || !seleccion || !contactos) return;
+  const asunto = $('cfg-subject').value.trim();
+  if (!asunto) return alert('Escribe el asunto del correo.');
+  const falt = faltantes();
+  const ok = await confirmar('Confirmar envío',
+    `<p>Vas a enviar <b>${esc(seleccion.name)}</b> a <b>${contactos.validos}</b> ${contactos.validos === 1 ? 'persona' : 'personas'}.</p>
+     <p><span class="mini">Asunto:</span> ${esc(asunto)}</p>` +
+    (falt.length ? `<div class="notice warn"><i data-lucide="alert-triangle" style="width:15px;height:15px;"></i><div>Ojo: ${falt.map(v => `{{${esc(v)}}}`).join(', ')} no tiene columna y aparecerá tal cual.</div></div>` : '') +
+    `<p class="mini">Una vez enviado no se puede deshacer.</p>`, { si: `Sí, enviar ${contactos.validos} correos` });
+  if (!ok) return;
+
+  enviando = true; actualizarNav();
+  $('resumen-envio').insertAdjacentHTML('afterbegin', `<div class="notice info" id="estado-envio"><i data-lucide="loader" style="width:15px;height:15px;"></i><div>Enviando ${contactos.validos} correos… no cierres esta página.</div></div>`); icons();
+  try {
+    const r = await api('/api/ob/email/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contactsTempId: contactos.tempId, html: seleccion.html, templateId: seleccion.id,
+        name: $('cfg-name').value.trim() || seleccion.name, subject: asunto,
+      }),
+    });
+    campaniaActual = r.campaignId;
+  } catch (e) { terminarEnvio('err', 'No se pudo enviar: ' + e.message); }
+}
+function terminarEnvio(tipo, msg) {
+  enviando = false;
+  const el = $('estado-envio');
+  const html = `<div class="notice ${tipo}" id="estado-envio"><i data-lucide="${tipo === 'ok' ? 'check-circle-2' : 'x-circle'}" style="width:15px;height:15px;"></i><div>${msg}</div></div>`;
+  if (el) el.outerHTML = html; else $('resumen-envio').insertAdjacentHTML('afterbegin', html);
+  actualizarNav(); icons();
+}
 const socket = io();
-socket.on('campaign:error', ({ error }) => {
-  document.getElementById('send-progress').classList.add('hidden');
-  document.getElementById('send-done').classList.add('hidden');
-  document.getElementById('send-error').classList.remove('hidden');
-  document.getElementById('send-error').textContent = 'Error del servidor de correo: ' + error;
-  document.getElementById('btn-send').disabled = false; sending = false;
-});
-socket.on('campaign:complete', ({ stats }) => {
-  document.getElementById('send-progress').classList.add('hidden');
-  document.getElementById('send-done').classList.remove('hidden');
-  document.getElementById('send-result').textContent = `${stats.sent} enviados · ${stats.failed} fallidos`;
-  document.getElementById('btn-send').disabled = false; sending = false;
+socket.on('campaign:error', ({ campaignId, error }) => { if (campaignId === campaniaActual) terminarEnvio('err', 'El servicio de correo respondió con error: ' + esc(error)); });
+socket.on('campaign:complete', ({ campaignId, stats }) => {
+  if (campaignId !== campaniaActual || !enviando) return;
+  terminarEnvio('ok', `<b>¡Listo!</b> Se entregaron ${stats.sent} correos al servicio de envío${stats.failed ? ` · ${stats.failed} fallidos` : ''}.`);
+  toast('Comunicado enviado');
 });
 
-['cfg-subject', 'cfg-name'].forEach(id => document.getElementById(id).addEventListener('input', actualizarEstadoEnvio));
+// ═════════════════════════════ Editor ═════════════════════════════
+let edId = null, edOrigen = 'biblioteca', edModo = 'visual', edHtml = '', edSucio = false;
 
-initSidebar('ob-email').then(() => {
-  mostrar('visual');
-  poblarVariables();
-  cargarPlantillas();
+function edDoc() { return $('ed-visual').contentDocument; }
+function cargarVisual(html) {
+  const f = $('ed-visual');
+  f.onload = () => {
+    const d = edDoc(); if (!d || !d.body) return;
+    d.body.contentEditable = 'true';
+    d.body.style.outline = 'none';
+    try { d.execCommand('styleWithCSS', false, true); } catch (e) {}
+    d.body.addEventListener('input', () => { edHtml = visualAHtml(); marcarCambio(); });
+    d.addEventListener('dragover', e => edDrag(e, true));
+    d.addEventListener('drop', e => edDrop(e));
+  };
+  f.srcdoc = html;
+}
+function visualAHtml() {
+  const d = edDoc(); if (!d || !d.documentElement) return edHtml;
+  const copia = d.documentElement.cloneNode(true);
+  const b = copia.querySelector('body');
+  if (b) { b.removeAttribute('contenteditable'); b.style.removeProperty('outline'); if (!b.getAttribute('style')) b.removeAttribute('style'); }
+  const dt = edHtml.trim().toLowerCase().startsWith('<!doctype') ? '<!DOCTYPE html>\n' : '';
+  return dt + copia.outerHTML;
+}
+function capturar() { if (edModo === 'visual') edHtml = visualAHtml(); else if (edModo === 'code') edHtml = $('ed-code').value; }
+function modoEditor(m) {
+  capturar(); edModo = m;
+  $('seg-modo').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.m === m));
+  $('vToolbar').style.display = m === 'visual' ? 'flex' : 'none';
+  $('ed-visual').classList.toggle('hidden', m !== 'visual');
+  $('ed-code').classList.toggle('hidden', m !== 'code');
+  $('prev-wrap-e').classList.toggle('hidden', m !== 'preview');
+  $('seg-dev-e').classList.toggle('hidden', m !== 'preview');
+  if (m === 'visual') cargarVisual(edHtml);
+  if (m === 'code') $('ed-code').value = edHtml;
+  if (m === 'preview') $('prev-e').srcdoc = personalizar(edHtml, { nombre: 'Ana Pérez', correo: 'ana.perez@ejemplo.cl' });
+  revisarEditor(); icons();
+}
+function onCodigo() { edHtml = $('ed-code').value; marcarCambio(); }
+let _revT = null;
+function marcarCambio() { edSucio = true; clearTimeout(_revT); _revT = setTimeout(revisarEditor, 400); }
+function revisarEditor() {
+  pintarChecks($('ed-checks'), analizar(edHtml));
+  const usadas = variablesDe(edHtml).map(claveVar);
+  const sug = ['nombre', 'correo', ...(contactos?.headers || [])].filter((v, i, a) => a.findIndex(x => claveVar(x) === claveVar(v)) === i);
+  $('ed-vars-sugeridas').innerHTML = sug.map(v => `<button class="var-chip btn" onclick="insertarVar('${esc(v).replace(/'/g, '&#39;')}')" title="${usadas.includes(claveVar(v)) ? 'Ya se usa' : 'Insertar'}">{{${esc(v)}}}</button>`).join('') +
+    (contactos ? '' : '<p class="fieldhelp">Cuando subas tu Excel en "Enviar comunicado" aparecerán aquí también sus columnas.</p>');
+  $('varSelect').innerHTML = '<option value="">Insertar variable…</option>' + sug.map(v => `<option value="${esc(v)}">{{${esc(v)}}}</option>`).join('');
+}
+function cmd(e, c, val = null) {
+  if (e) e.preventDefault();
+  const d = edDoc(); if (!d) return;
+  d.body.focus(); d.execCommand(c, false, val);
+  edHtml = visualAHtml(); marcarCambio();
+}
+function enlace(e) { e.preventDefault(); const url = prompt('Dirección del enlace (https://…):', 'https://'); if (url && url !== 'https://') cmd(null, 'createLink', url); }
+function imagen(e) { e.preventDefault(); const url = prompt('Dirección web de la imagen (https://…):', 'https://'); if (url && url !== 'https://') cmd(null, 'insertImage', url); }
+function insertarVar(v) {
+  if (!v) return;
+  const token = '{{' + v + '}}';
+  if (edModo === 'visual') { const d = edDoc(); d.body.focus(); d.execCommand('insertText', false, token); edHtml = visualAHtml(); }
+  else if (edModo === 'code') { const ta = $('ed-code'); const s = ta.selectionStart, en = ta.selectionEnd; ta.value = ta.value.slice(0, s) + token + ta.value.slice(en); ta.selectionStart = ta.selectionEnd = s + token.length; ta.focus(); edHtml = ta.value; }
+  else { modoEditor('code'); return insertarVar(v); }
+  marcarCambio();
+}
+
+async function abrirEditor(id, origen, modoInicial = 'visual', htmlInicial = null, nombreInicial = '') {
+  if (vista === 'editor' && edSucio && !confirm('Tienes cambios sin guardar. ¿Descartarlos?')) return;
+  edId = id; edOrigen = origen; edSucio = false;
+  const p = id ? plantillas.find(x => x.id === id) : null;
+  try { edHtml = htmlInicial ?? (id ? await htmlDe(id) : STARTER); } catch (e) { return alert('No se pudo abrir: ' + e.message); }
+  $('ed-name').value = p ? p.name : nombreInicial;
+  $('ed-subject').value = p ? (p.subject || '') : '';
+  $('ed-titulo').textContent = p ? p.name : (htmlInicial ? 'Nuevo comunicado desde archivo HTML' : 'Nuevo comunicado');
+  $('ed-sub').textContent = p ? metaLinea(p).replace(/<[^>]+>/g, '') : 'Completa el nombre, revisa la vista previa y guarda.';
+  $('btn-guardar-t').textContent = origen === 'enviar' ? 'Guardar y usar para enviar' : (p ? 'Guardar cambios' : 'Guardar comunicado');
+  vista = 'editor';
+  document.querySelectorAll('.main-tab').forEach(b => b.classList.remove('active'));
+  $('v-enviar').classList.add('hidden'); $('v-biblioteca').classList.add('hidden'); $('v-editor').classList.remove('hidden');
+  $('scroller').scrollTop = 0;
+  edModo = null; modoEditor(modoInicial);   // null: no capturar lo que había antes
+  if (htmlInicial) edSucio = true;
+  setTimeout(() => (p ? null : $('ed-name').focus()), 50);
+}
+function cerrarEditor() {
+  if (edSucio && !confirm('Tienes cambios sin guardar. ¿Salir sin guardar?')) return;
+  edSucio = false; irVista(edOrigen === 'enviar' ? 'enviar' : 'biblioteca');
+}
+async function guardarEditor() {
+  capturar();
+  const name = $('ed-name').value.trim();
+  if (!name) { $('ed-name').focus(); return alert('Ponle un nombre al comunicado.'); }
+  if (!edHtml.trim()) return alert('El comunicado está vacío.');
+  const errores = analizar(edHtml).filter(c => c.t === 'err');
+  if (errores.length && !(await confirmar('Hay problemas en el comunicado', errores.map(c => `<div class="notice err"><i data-lucide="x-circle" style="width:15px;height:15px;"></i><div>${c.m}</div></div>`).join('') + '<p>¿Guardar de todas formas?</p>', { si: 'Guardar igual' }))) return;
+  const body = JSON.stringify({ name, subject: $('ed-subject').value.trim(), html: edHtml });
+  const btn = $('btn-guardar'); btn.disabled = true;
+  try {
+    const r = edId
+      ? await api('/api/ob/templates/' + edId, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
+      : await api('/api/ob/templates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    htmlCache.set(r.id, edHtml); edId = r.id; edSucio = false;
+    await cargarPlantillas();
+    toast('Comunicado guardado');
+    if (edOrigen === 'enviar' || (seleccion && seleccion.id === r.id)) {
+      await elegir(r.id);
+    }
+    if (edOrigen === 'enviar') { irVista('enviar'); paso(contactos ? 3 : 2); }
+    else irVista('biblioteca');
+  } catch (e) { alert('No se pudo guardar: ' + e.message); }
+  finally { btn.disabled = false; }
+}
+
+// ── Subir archivo HTML ──
+let _destinoHtml = 'biblioteca';
+function pedirArchivoHtml(destino) { _destinoHtml = destino; $('inp-html').click(); }
+function edDrag(e, on) { e.preventDefault(); $('ed-body').classList.toggle('drag', on); }
+function edDrop(e) { e.preventDefault(); $('ed-body').classList.remove('drag'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) { _destinoHtml = 'reemplazar'; leerArchivoHtml(f); } }
+async function leerArchivoHtml(file) {
+  if (!file) return;
+  if (!/\.html?$/i.test(file.name) && file.type !== 'text/html') return alert('El archivo debe ser .html o .htm');
+  if (file.size > 2 * 1024 * 1024) return alert('El archivo pesa más de 2 MB. Usa imágenes por dirección web (https://) en vez de incrustadas.');
+  const html = await file.text();
+  if (!/<[a-z!][\s\S]*>/i.test(html)) return alert('El archivo no parece HTML.');
+  const nombre = file.name.replace(/\.html?$/i, '').replace(/[_-]+/g, ' ').trim();
+  if (_destinoHtml === 'reemplazar' && vista === 'editor') {
+    if (!(await confirmar('Reemplazar contenido', `¿Reemplazar el contenido actual por <b>${esc(file.name)}</b>?`, { si: 'Reemplazar' }))) return;
+    capturar(); edHtml = html; if (!$('ed-name').value.trim()) $('ed-name').value = nombre;
+    edSucio = true; edModo = null; modoEditor('preview'); toast('Archivo cargado: revisa la vista previa');
+    return;
+  }
+  await abrirEditor(null, _destinoHtml === 'enviar' ? 'enviar' : 'biblioteca', 'preview', html, nombre);
+}
+
+window.addEventListener('beforeunload', e => { if ((vista === 'editor' && edSucio) || enviando) { e.preventDefault(); e.returnValue = ''; } });
+
+initSidebar('ob-email').then(async () => {
+  await cargarPlantillas();
+  paso(1);
   icons();
 });
 </script>
