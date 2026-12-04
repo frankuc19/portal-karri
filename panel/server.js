@@ -26,7 +26,6 @@ const { leerConciliaciones, leerGeosort,
 const { generarMensajeConciliacion }               = require('../src/generarMensajeConciliacion');
 
 const emailRoutes     = require('../src/onboarding/emailRoutes');
-const whatsappRoutes  = require('../src/onboarding/whatsappRoutes');
 const campaignsRoutes = require('../src/onboarding/campaignsRoutes');
 const templatesRoutes = require('../src/onboarding/templatesRoutes');
 
@@ -440,7 +439,6 @@ const PAGE_SECTION = {
   // '/', '/index.html', '/conciliaciones.html' -> finanzas (deshabilitado)
   '/onboarding/resumen.html':     'onboarding',
   '/onboarding/email.html':       'onboarding',
-  '/onboarding/whatsapp.html':    'onboarding',
   '/onboarding/altas.html':            'onboarding',
   '/onboarding/kpi.html':              'onboarding',
   '/operaciones/tarifario.html':       'operaciones',
@@ -613,7 +611,6 @@ app.delete('/api/perfiles/usuarios/:id', requireAuthApi, requireAdmin, (req, res
 
 // ─── API: onboarding ─────────────────────────────────────────────────────────
 app.use('/api/ob/email',     requireAuthApi, emailRoutes);
-app.use('/api/ob/whatsapp',  requireAuthApi, whatsappRoutes);
 app.use('/api/ob/campaigns', requireAuthApi, campaignsRoutes);
 app.use('/api/ob/templates', requireAuthApi, templatesRoutes);
 app.use('/api/ob/altas',     requireAuthApi, altasRoutes);
