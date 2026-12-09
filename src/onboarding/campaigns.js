@@ -29,6 +29,7 @@ function writeDb(data) {
   ensureDir();
   fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
   _dbCache = data;
+  require('../espejo').avisar('comunicados');   // copia el cambio a Supabase
 }
 
 function getCampaigns() { return readDb().campaigns; }
@@ -86,7 +87,11 @@ function readTpls() {
   if (!fs.existsSync(TPL_FILE)) return [];
   try { return JSON.parse(fs.readFileSync(TPL_FILE, 'utf8')); } catch { return []; }
 }
-function writeTpls(list) { ensureDir(); fs.writeFileSync(TPL_FILE, JSON.stringify(list, null, 2)); }
+function writeTpls(list) {
+  ensureDir();
+  fs.writeFileSync(TPL_FILE, JSON.stringify(list, null, 2));
+  require('../espejo').avisar('comunicados');   // copia el cambio a Supabase
+}
 function getTemplates() { return readTpls(); }
 function saveTemplate(tpl) { const l = readTpls(); l.unshift(tpl); writeTpls(l); }
 function updateTemplate(id, cambios) {

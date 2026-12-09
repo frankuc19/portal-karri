@@ -42,6 +42,7 @@ const falabellaRoutes = require('../src/tarifario/falabella/falabellaRoutes');
 
 const kpisRoutes       = require('../src/kpis/kpisRoutes');
 const produccionStore  = require('../src/kpis/produccionStore');
+const espejos          = require('../src/espejo');   // copia de cada sección en Supabase
 
 const DELAY_MS   = 5000;
 const PORT       = process.env.PORT || 3000;
@@ -144,6 +145,7 @@ function readUsers() {
 function writeUsers(users) {
   fs.mkdirSync(path.dirname(USERS_PATH), { recursive: true });
   fs.writeFileSync(USERS_PATH, JSON.stringify({ users }, null, 2), 'utf8');
+  espejos.avisar('usuarios');   // copia el cambio a Supabase
 }
 
 
@@ -351,6 +353,7 @@ function writeJsonLms(file, data) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data));
   _lmsCache.set(file, data);
+  espejos.avisar('lms');   // copia el cambio a Supabase
 }
 
 const LMS_FILE = path.join(DATA_DIR, 'lms_conductores.json');
@@ -552,6 +555,15 @@ app.get('/api/me', requireAuthApi, (req, res) => {
 });
 
 // ─── API: gestión de usuarios (solo admin) ────────────────────────────────────
+// Validación de la copia en Supabase: portal vs Supabase por tabla, en todas
+// las secciones. ?forzar=1 hace antes una pasada completa.
+app.get('/api/supabase/estado', requireAuthApi, requireAdmin, async (req, res) => {
+  try {
+    if (req.query.forzar) await espejos.sincronizarTodos();
+    res.json({ ok: true, secciones: await espejos.compararTodos() });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
 app.get('/api/perfiles/usuarios', requireAuthApi, requireAdmin, (req, res) => {
   const users = readUsers().map(({ password: _, ...u }) => u);
   res.json(users);
@@ -1176,4 +1188,5 @@ server.listen(PORT, () => {
   produccionStore.scheduleRefresh();
   // Turnos → Supabase (espejo; el portal sigue usando sus archivos)
   require('../src/turnos/espejoSupabase').iniciar(require('../src/turnos/turnosStore'));
+  espejos.iniciarTodos();   // Altas, LMS, Comunicados y Usuarios
 });

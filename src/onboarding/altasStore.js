@@ -33,6 +33,7 @@ function writeJson(file, data) {
   ensureDir();
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
   _jsonCache.set(file, data);
+  require('../espejo').avisar('altas');   // copia el cambio a Supabase
 }
 
 // ─── Altas ──────────────────────────────────────────────────────────────────
