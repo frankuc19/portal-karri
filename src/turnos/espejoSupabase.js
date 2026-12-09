@@ -19,6 +19,7 @@ const { getSupabase } = require('../tarifario/supabaseClient');
 const LOTE = 500;
 const ESPERA_MS = 3000;                 // junta varios cambios seguidos en una sola pasada
 const REPASO_MS = 15 * 60 * 1000;       // pasada de control periódica
+const MAX_FALLOS_SEGUIDOS = 10;         // fila por fila: tras 10 fallos seguidos se deja la tabla
 
 // ─── Utilidades ───────────────────────────────────────────────────────────────
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -229,17 +230,27 @@ function anotarRechazo(tabla, pk, mensaje) {
 }
 
 // Sube filas en lotes; si un lote falla, reintenta fila por fila para que una
-// fila con problemas no frene al resto. Devuelve las pk subidas.
+// fila con problemas no frene al resto. Si fallan muchas filas seguidas, el
+// problema es de la tabla (columna faltante, tabla madre sin subir...) y no de
+// las filas: se deja la tabla para la próxima pasada en vez de reintentar
+// miles de filas una a una (eso tomaba horas). Devuelve las pk subidas.
 async function subir(nombre, filas) {
   const cfg = TABLAS[nombre];
   const ok = [];
+  let seguidos = 0;
   for (let i = 0; i < filas.length; i += LOTE) {
     const lote = filas.slice(i, i + LOTE);
     const { error } = await de(cfg).upsert(lote.map(f => f.fila), { onConflict: cfg.pk.join(',') });
-    if (!error) { ok.push(...lote.map(f => f.pk)); continue; }
+    if (!error) { ok.push(...lote.map(f => f.pk)); seguidos = 0; continue; }
     for (const f of lote) {
       const r = await de(cfg).upsert([f.fila], { onConflict: cfg.pk.join(',') });
-      if (r.error) anotarRechazo(nombre, f.pk, r.error.message); else ok.push(f.pk);
+      if (!r.error) { ok.push(f.pk); seguidos = 0; continue; }
+      anotarRechazo(nombre, f.pk, r.error.message);
+      if (++seguidos >= MAX_FALLOS_SEGUIDOS) {
+        const pendientes = filas.length - ok.length;
+        anotarRechazo(nombre, '(tabla completa)', `${pendientes} filas sin subir: ${MAX_FALLOS_SEGUIDOS} fallos seguidos, se reintenta en la próxima pasada. Último error: ${r.error.message}`);
+        return ok;
+      }
     }
   }
   return ok;
