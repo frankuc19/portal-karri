@@ -139,6 +139,27 @@ function construir(store) {
     });
   }
 
+  // Reservas duplicadas: el portal tiene casos de la misma persona activa dos
+  // veces en el mismo turno, y Supabase no lo permite (uq_asignacion_activa).
+  // Queda activa la más antigua; las demás se suben anuladas, marcadas en
+  // "extra" con su estado original, para no perderlas.
+  const activas = new Map();
+  for (const f of t.asignaciones.values()) {
+    if (f.estado !== 'ACTIVE') continue;
+    const k = f.turno_id + '|' + f.karrier_id;
+    (activas.get(k) || activas.set(k, []).get(k)).push(f);
+  }
+  for (const grupo of activas.values()) {
+    if (grupo.length < 2) continue;
+    grupo.sort((x, y) => x.creado_at.localeCompare(y.creado_at) || x.id.localeCompare(y.id));
+    for (const f of grupo.slice(1)) {
+      Object.assign(f, {
+        estado: 'CANCELLED', cancelado_at: f.creado_at, motivo_cancelacion: 'Reserva duplicada en el portal',
+        extra: { ...(f.extra || {}), duplicadaDe: grupo[0].id, estadoOriginal: 'ACTIVE' },
+      });
+    }
+  }
+
   for (const x of store.getAsistencias()) {
     const id = uuidDe(x.assignmentId);
     if (!t.asignaciones.has(id)) continue;
@@ -316,6 +337,9 @@ async function sincronizar() {
         if (_enviado[nombre].get(pk) !== json) cambios.push({ pk, fila, json });
       }
       if (!cambios.length) continue;
+      // Anulaciones primero: así una reserva activa nueva no choca con la
+      // anterior del mismo Karrier en el mismo turno (uq_asignacion_activa).
+      if (nombre === 'asignaciones') cambios.sort((x, y) => (x.fila.estado === 'CANCELLED' ? 0 : 1) - (y.fila.estado === 'CANCELLED' ? 0 : 1));
       const ok = new Set(await subir(nombre, cambios));
       for (const c of cambios) if (ok.has(c.pk)) _enviado[nombre].set(c.pk, c.json);
       enviadas += ok.size;
