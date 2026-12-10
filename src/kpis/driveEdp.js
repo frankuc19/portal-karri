@@ -100,8 +100,12 @@ async function listarCandidatos(d) {
   return candidatos;
 }
 
-// Máximo de archivos a combinar (principal + históricos), por memoria.
-const MAX_ARCHIVOS = 4;
+// Máximo de archivos a combinar (principal + históricos). El worker los parsea
+// de a uno y libera cada uno antes del siguiente, así que el pico de memoria lo
+// marca el archivo más grande, no la cantidad. Con 4 se caía el histórico
+// jul–sep apenas llegaba un consolidado nuevo de mes en curso (dic-2026:
+// 12-01_a_12-09 → 11-30_a_12-06 → nov → oct, sin el 07-01_a_11-25).
+const MAX_ARCHIVOS = 8;
 
 /**
  * Plan de archivos a leer: el principal completo y, para las fechas ANTERIORES
