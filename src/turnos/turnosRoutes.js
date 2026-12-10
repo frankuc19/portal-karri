@@ -200,11 +200,24 @@ adminRouter.delete('/tiendas/:id', (req, res) => {
 
 // Planificación solo maneja AM/PM/FULL — Capacitación se administra aparte
 // (ver /slots/capacitacion) para no mezclarse con la cobertura por cupos.
+// Con storeId "todas" trae la semana de todas las tiendas, ordenadas por
+// nombre; cada fila lleva storeName para saber de qué tienda es.
+const TODAS_LAS_TIENDAS = 'todas';
+const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+function slotsPlanificacion(storeId, weekStart) {
+  if (storeId !== TODAS_LAS_TIENDAS) {
+    return store.disponibilidadTienda(storeId, weekStart).filter(s => s.shiftType !== 'CAPACITACION');
+  }
+  const { desde, hasta } = resolverRangoFechas({ weekStart });
+  return store.coberturaGeneral(desde, hasta, null, null).filas
+    .sort((a, b) => a.storeName.localeCompare(b.storeName, 'es'));
+}
+
 adminRouter.get('/slots', (req, res) => {
   const { storeId, weekStart } = req.query;
   if (!storeId || !weekStart) return res.status(400).json({ ok: false, error: 'Faltan parámetros' });
-  const slots = store.disponibilidadTienda(storeId, weekStart).filter(s => s.shiftType !== 'CAPACITACION');
-  res.json({ ok: true, slots });
+  if (!FECHA_RE.test(weekStart)) return res.status(400).json({ ok: false, error: 'Semana inválida' });
+  res.json({ ok: true, slots: slotsPlanificacion(storeId, weekStart) });
 });
 
 // ─── Capacitación: turnos sin cupos, independientes de la planificación ────────
@@ -250,14 +263,16 @@ const DIA_LABEL_XLSX = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'V
 adminRouter.get('/slots/export', async (req, res) => {
   const { storeId, weekStart } = req.query;
   if (!storeId || !weekStart) return res.status(400).json({ ok: false, error: 'Faltan parámetros' });
-  const tienda = store.getTiendaById(storeId);
-  if (!tienda) return res.status(404).json({ ok: false, error: 'Tienda no encontrada' });
+  if (!FECHA_RE.test(weekStart)) return res.status(400).json({ ok: false, error: 'Semana inválida' });
+  const todas = storeId === TODAS_LAS_TIENDAS;
+  const tienda = todas ? null : store.getTiendaById(storeId);
+  if (!todas && !tienda) return res.status(404).json({ ok: false, error: 'Tienda no encontrada' });
 
-  const slots = store.disponibilidadTienda(storeId, weekStart).filter(s => s.shiftType !== 'CAPACITACION');
+  const slots = slotsPlanificacion(storeId, weekStart);
   const filas = slots.map(s => {
     const dia = new Date(s.date + 'T00:00:00').getDay();
     const fila = {
-      Tienda: tienda.name,
+      Tienda: tienda ? tienda.name : s.storeName,
       Fecha: s.date,
       Día: DIA_LABEL_XLSX[dia],
       Turno: TURNO_LABEL_XLSX[s.shiftType] || s.shiftType,
@@ -282,7 +297,8 @@ adminRouter.get('/slots/export', async (req, res) => {
     cols: headers.map(h => ({ wch: Math.max(10, h.length + 2) })),
   }]);
 
-  const filename = `planificacion_${tienda.code || tienda.name}_${weekStart}.xlsx`.replace(/[^\w.\-]+/g, '_');
+  const nombreArchivo = tienda ? (tienda.code || tienda.name) : 'todas_las_tiendas';
+  const filename = `planificacion_${nombreArchivo}_${weekStart}.xlsx`.replace(/[^\w.\-]+/g, '_');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.send(buffer);

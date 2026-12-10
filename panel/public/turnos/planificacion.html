@@ -74,6 +74,7 @@
         <table>
           <thead>
             <tr>
+              <th rowspan="2" id="th-tienda" class="hidden" style="vertical-align:bottom;">Tienda</th>
               <th rowspan="2" style="vertical-align:bottom;">Fecha</th>
               <th rowspan="2" style="vertical-align:bottom;">Turno</th>
               <th rowspan="2" style="vertical-align:bottom;">Horario</th>
@@ -204,21 +205,34 @@ function elegirSemanaDesdeFecha(dateStr) {
   cargar();
 }
 
+// "Todas las tiendas" solo sirve para ver y exportar; generar, planificar
+// rango y Capacitación siguen siendo por tienda.
+const TODAS = 'todas';
+function tiendaEspecifica() {
+  const storeId = document.getElementById('sel-tienda').value;
+  if (!storeId) { alert('Selecciona una tienda primero'); return null; }
+  if (storeId === TODAS) { alert('Elige una tienda específica para esta acción (no "Todas las tiendas").'); return null; }
+  return storeId;
+}
+
 function exportarExcel() {
   const storeId = document.getElementById('sel-tienda').value;
   if (!storeId) { alert('Selecciona una tienda primero'); return; }
-  window.open(`/api/turnos/admin/slots/export?storeId=${storeId}&weekStart=${weekStart}`, '_blank');
+  window.open(`/api/turnos/admin/slots/export?storeId=${encodeURIComponent(storeId)}&weekStart=${weekStart}`, '_blank');
 }
 
 async function cargarTiendas() {
   const r = await fetch('/api/turnos/admin/tiendas').then(x => x.json());
   tiendas = r.tiendas || [];
   const sel = document.getElementById('sel-tienda');
-  sel.innerHTML = tiendas.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+  sel.innerHTML = `<option value="${TODAS}">Todas las tiendas</option>`
+    + tiendas.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+  // Por defecto sigue abriendo en la primera tienda, como antes.
+  sel.value = tiendas[0]?.id || TODAS;
 }
 
 async function generarSemana() {
-  const storeId = document.getElementById('sel-tienda').value;
+  const storeId = tiendaEspecifica();
   if (!storeId) return;
   const r = await fetch('/api/turnos/admin/slots/generar-semana', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -228,8 +242,7 @@ async function generarSemana() {
 }
 
 function abrirModalRango() {
-  const storeId = document.getElementById('sel-tienda').value;
-  if (!storeId) { alert('Selecciona una tienda primero'); return; }
+  if (!tiendaEspecifica()) return;
   const d = new Date(weekStart + 'T00:00:00');
   const fin = new Date(d); fin.setDate(fin.getDate() + 6);
   document.getElementById('f-rango-desde').value = fechaInputStr(d);
@@ -318,7 +331,9 @@ async function cargarCuposExcel(input) {
 async function cargar() {
   const storeId = document.getElementById('sel-tienda').value;
   const tienda = tiendas.find(t => t.id === storeId);
-  document.getElementById('sub-tienda').textContent = tienda ? tienda.name : 'Selecciona una tienda';
+  const todas = storeId === TODAS;
+  document.getElementById('sub-tienda').textContent = todas ? 'Todas las tiendas' : (tienda ? tienda.name : 'Selecciona una tienda');
+  document.getElementById('th-tienda').classList.toggle('hidden', !todas);
 
   const d = new Date(weekStart + 'T00:00:00');
   const fin = new Date(d); fin.setDate(fin.getDate() + 6);
@@ -327,16 +342,17 @@ async function cargar() {
 
   if (!storeId) { document.getElementById('tbody-slots').innerHTML = ''; return; }
 
-  const r = await fetch(`/api/turnos/admin/slots?storeId=${storeId}&weekStart=${weekStart}`).then(x => x.json());
+  const r = await fetch(`/api/turnos/admin/slots?storeId=${encodeURIComponent(storeId)}&weekStart=${weekStart}`).then(x => x.json());
   const tbody = document.getElementById('tbody-slots');
   if (!r.ok || r.slots.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--text-faint);padding:24px;">
-      Sin turnos planificados esta semana. Usa <b>Generar semana</b>.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;color:var(--text-faint);padding:24px;">
+      ${todas ? 'Ninguna tienda tiene turnos planificados esta semana.' : 'Sin turnos planificados esta semana. Usa <b>Generar semana</b>.'}</td></tr>`;
     return;
   }
   const ROLES = ['Picker', 'Shopper', 'Driver'];
   tbody.innerHTML = r.slots.map(s => `
     <tr>
+      ${todas ? `<td style="font-weight:600;">${s.storeName || '—'}</td>` : ''}
       <td>${fmtFecha(s.date)}</td>
       <td>${TURNO_LABEL[s.shiftType]}</td>
       <td>${s.startTime}–${s.endTime}</td>
@@ -380,8 +396,7 @@ async function eliminarSlot(id) {
 }
 
 function abrirModalCapacitacion() {
-  const storeId = document.getElementById('sel-tienda').value;
-  if (!storeId) { alert('Selecciona una tienda primero'); return; }
+  if (!tiendaEspecifica()) return;
   document.getElementById('f-cap-fecha').value = new Date().toISOString().slice(0, 10);
   document.getElementById('f-cap-inicio').value = '';
   document.getElementById('f-cap-fin').value = '';
