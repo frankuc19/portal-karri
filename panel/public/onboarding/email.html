@@ -64,7 +64,13 @@
   .ed-toolbar { display:flex; align-items:center; gap:3px; flex-wrap:wrap; padding:6px 10px; border-bottom:1px solid var(--border); background:var(--bg-900); }
   .tbtn { width:30px; height:30px; border:1px solid transparent; background:none; border-radius:7px; cursor:pointer; color:var(--text-muted); display:inline-flex; align-items:center; justify-content:center; position:relative; }
   .tbtn:hover { background:var(--bg-600); color:var(--text); }
+  .tbtn[disabled] { opacity:.35; cursor:default; background:none; }
+  .tbtn.txt { width:auto; padding:0 9px; gap:5px; font-size:12px; font-weight:600; }
   .tsep { width:1px; height:18px; background:var(--border); margin:0 4px; }
+  .menu-bloques { position:absolute; top:34px; left:0; z-index:20; background:var(--bg-800); border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:4px; min-width:160px; }
+  .menu-bloques button { display:block; width:100%; text-align:left; border:none; background:none; cursor:pointer; padding:7px 10px; border-radius:7px; font-size:13px; color:var(--text); }
+  .menu-bloques button:hover { background:var(--bg-600); }
+  .ed-ayuda { font-size:11.5px; color:var(--text-muted); padding:5px 12px; border-bottom:1px solid var(--border); background:var(--bg-900); }
   .ed-body { position:relative; height:560px; background:#eef0ef; }
   .ed-frame { position:absolute; inset:0; width:100%; height:100%; border:none; background:#fff; }
   .ed-code { position:absolute; inset:0; width:100%; height:100%; border:none; outline:none; resize:none; padding:16px; font-family:'JetBrains Mono',monospace; font-size:12.5px; line-height:1.6; tab-size:2; white-space:pre; background:var(--bg-800); color:var(--text); box-sizing:border-box; overflow:auto; }
@@ -282,7 +288,14 @@
                 <button class="tbtn" title="Quitar formato" onmousedown="cmd(event,'removeFormat')"><i data-lucide="eraser" style="width:15px;height:15px;"></i></button>
                 <span class="tsep"></span>
                 <select id="varSelect" class="input" style="width:auto;padding:5px 8px;font-size:12px;" onchange="insertarVar(this.value); this.value='';"></select>
+                <span class="tsep"></span>
+                <span style="position:relative;display:inline-flex;">
+                  <button class="tbtn txt" title="Agregar un bloque debajo del bloque donde está el cursor" onmousedown="event.preventDefault(); menuBloques()"><i data-lucide="plus-square" style="width:15px;height:15px;"></i> Agregar bloque</button>
+                  <div id="menu-bloques" class="menu-bloques hidden"></div>
+                </span>
+                <button class="tbtn" id="btn-deshacer-bloque" title="Deshacer el último cambio de bloques o imágenes" disabled onmousedown="event.preventDefault(); Bloques.deshacer()"><i data-lucide="undo-2" style="width:15px;height:15px;"></i></button>
               </div>
+              <div class="ed-ayuda" id="ed-ayuda">Pasa el mouse sobre una sección para moverla, duplicarla, eliminarla o agregar un bloque debajo. Haz clic en una imagen para cambiar su tamaño, alineación o enlace.</div>
               <div class="ed-body" id="ed-body" ondragover="edDrag(event,true)" ondragleave="edDrag(event,false)" ondrop="edDrop(event)">
                 <iframe id="ed-visual" class="ed-frame" sandbox="allow-same-origin"></iframe>
                 <textarea id="ed-code" class="ed-code hidden" spellcheck="false" oninput="onCodigo()"></textarea>
@@ -337,6 +350,7 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/sidebar.js?v=20261204b"></script>
+<script src="/onboarding/email-bloques.js?v=20261215c"></script>
 <script>
 // ═════════════════════════════ Utilidades ═════════════════════════════
 const $ = id => document.getElementById(id);
@@ -735,7 +749,10 @@ socket.on('campaign:complete', ({ campaignId, stats }) => {
 let edId = null, edOrigen = 'biblioteca', edModo = 'visual', edHtml = '', edSucio = false;
 
 function edDoc() { return $('ed-visual').contentDocument; }
-function cargarVisual(html) {
+// Solo se interceptan arrastres de ARCHIVOS (subir un .html). Antes se
+// bloqueaba todo arrastre y por eso no se podía mover una imagen dentro del texto.
+const traeArchivos = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+function cargarVisual(html, scrollY = 0) {
   const f = $('ed-visual');
   f.onload = () => {
     const d = edDoc(); if (!d || !d.body) return;
@@ -743,14 +760,30 @@ function cargarVisual(html) {
     d.body.style.outline = 'none';
     try { d.execCommand('styleWithCSS', false, true); } catch (e) {}
     d.body.addEventListener('input', () => { edHtml = visualAHtml(); marcarCambio(); });
-    d.addEventListener('dragover', e => edDrag(e, true));
-    d.addEventListener('drop', e => edDrop(e));
+    d.addEventListener('dragover', e => { if (traeArchivos(e)) edDrag(e, true); });
+    d.addEventListener('drop', e => { if (traeArchivos(e)) edDrop(e); });
+    Bloques.activar(d, {
+      html: visualAHtml,
+      alCambiar: () => { edHtml = visualAHtml(); marcarCambio(); },
+      restaurar: h => { edHtml = h; marcarCambio(); cargarVisual(h, d.defaultView.scrollY); },
+      alHistorial: n => { $('btn-deshacer-bloque').disabled = n === 0; },
+      aviso: toast,
+    });
+    if (scrollY) d.defaultView.scrollTo(0, scrollY);
   };
   f.srcdoc = html;
 }
+function menuBloques() {
+  const m = $('menu-bloques');
+  if (!m.classList.contains('hidden')) return m.classList.add('hidden');
+  m.innerHTML = Bloques.TIPOS.map(([tipo, nombre]) => `<button onmousedown="event.preventDefault()" onclick="$('menu-bloques').classList.add('hidden'); Bloques.insertar('${tipo}')">${nombre}</button>`).join('');
+  m.classList.remove('hidden');
+}
+document.addEventListener('mousedown', e => { if (!e.target.closest('#menu-bloques') && !e.target.closest('[onmousedown*="menuBloques"]')) $('menu-bloques').classList.add('hidden'); });
 function visualAHtml() {
   const d = edDoc(); if (!d || !d.documentElement) return edHtml;
   const copia = d.documentElement.cloneNode(true);
+  Bloques.limpiar(copia);
   const b = copia.querySelector('body');
   if (b) { b.removeAttribute('contenteditable'); b.style.removeProperty('outline'); if (!b.getAttribute('style')) b.removeAttribute('style'); }
   const dt = edHtml.trim().toLowerCase().startsWith('<!doctype') ? '<!DOCTYPE html>\n' : '';
@@ -761,6 +794,8 @@ function modoEditor(m) {
   capturar(); edModo = m;
   $('seg-modo').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.m === m));
   $('vToolbar').style.display = m === 'visual' ? 'flex' : 'none';
+  $('ed-ayuda').style.display = m === 'visual' ? 'block' : 'none';
+  if (m === 'visual') Bloques.reiniciar();
   $('ed-visual').classList.toggle('hidden', m !== 'visual');
   $('ed-code').classList.toggle('hidden', m !== 'code');
   $('prev-wrap-e').classList.toggle('hidden', m !== 'preview');
