@@ -122,6 +122,12 @@ publicRouter.get('/disponibilidad', (req, res) => {
         coverage: s.porRol[rol].capacity > 0 ? Math.round((s.porRol[rol].taken / s.porRol[rol].capacity) * 100) : 0,
       }));
     }
+    // Si ya asistió a una capacitación, las de esta tienda se muestran
+    // bloqueadas (el backend igual rechaza la toma, ver tomarTurno).
+    const realizada = store.capacitacionRealizada(rut);
+    if (realizada) {
+      slots = slots.map(s => s.shiftType !== 'CAPACITACION' ? s : { ...s, bloqueado: 'CAPACITACION_REALIZADA' });
+    }
   }
   res.json({ ok: true, tienda, slots });
 });

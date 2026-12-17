@@ -534,6 +534,7 @@ const ERRORES = {
   EMPTY_OBSERVATION:     'La observación no puede estar vacía.',
   STORE_HAS_ACTIVE_ASSIGNMENTS: 'Esta tienda tiene Karriers con turnos activos. Cancela esas asignaciones o desactiva la tienda en vez de eliminarla.',
   ROLE_NOT_DETERMINED:  'No pudimos determinar tu rol (Picker/Shopper/Driver) a partir de tu ficha en Altas Onboarding. Contacta a operaciones.',
+  CAPACITACION_REALIZADA: 'Ya asististe a una capacitación, así que no puedes tomar otra. Si crees que es un error, contacta a operaciones.',
 };
 
 function err(code) {
@@ -558,6 +559,8 @@ function _validarYCrearAsignacion(slotId, rut, excludeAssignmentId) {
   if (!slot) throw err('SHIFT_NOT_FOUND');
   if (slot.status !== 'OPEN') throw err('SHIFT_CLOSED');
   if (slot.date < new Date().toISOString().slice(0, 10)) throw err('INVALID_DATE');
+  // Quien ya asistió a una capacitación no puede tomar otra (en ninguna tienda).
+  if (slot.shiftType === 'CAPACITACION' && capacitacionRealizada(rut, excludeAssignmentId)) throw err('CAPACITACION_REALIZADA');
   if (cuposDisponibles(slot, rol) <= 0) throw err('SHIFT_FULL');
 
   // Compara contra el historial sin importar el formato con que se guardó el
@@ -903,6 +906,23 @@ function setAsistencia(assignmentId, asistio, hora) {
   return registro;
 }
 
+// Capacitación ya realizada: el Karrier tiene una capacitación ACTIVA marcada
+// "Sí" en Asistencia (en cualquier tienda). Devuelve esa capacitación o null.
+// Solo cuenta la marca manual: la asistencia automática mide producción, no
+// si estuvo en la capacitación. `excludeAssignmentId` se usa al reasignar.
+function capacitacionRealizada(rut, excludeAssignmentId) {
+  const asistidas = new Set(getAsistencias().filter(r => r.asistio === true).map(r => r.assignmentId));
+  if (!asistidas.size) return null;
+  for (const a of getAsignaciones()) {
+    if (a.status !== 'ACTIVE' || a.id === excludeAssignmentId || !asistidas.has(a.id) || !mismoRut(a.karrierRut, rut)) continue;
+    const slot = getSlotById(a.slotId);
+    if (slot && slot.shiftType === 'CAPACITACION') {
+      return { assignmentId: a.id, date: slot.date, storeId: slot.storeId, storeName: getTiendaById(slot.storeId)?.name || null };
+    }
+  }
+  return null;
+}
+
 // Permite editar manualmente la hora de asistencia sin tocar el estado Sí/No.
 function setAsistenciaHora(assignmentId, hora) {
   if (!getAsignacionById(assignmentId)) throw err('ASSIGNMENT_NOT_FOUND');
@@ -1047,7 +1067,7 @@ module.exports = {
   tomarTurno, cancelarTurno, reasignarTurno, getAuditoria,
   disponibilidadTienda, disponibilidadTiendaCompleta, misTurnos, coberturaTienda, coberturaGeneral, dashboardKpis,
   slotConInfo,
-  getAsistencias, getAsistenciaByAssignment, setAsistencia, setAsistenciaHora,
+  getAsistencias, getAsistenciaByAssignment, setAsistencia, setAsistenciaHora, capacitacionRealizada,
   getObservaciones, observacionesDeAsignacion, addObservacion,
   listAsistenciaDia, listBitacora,
   ERRORES,
